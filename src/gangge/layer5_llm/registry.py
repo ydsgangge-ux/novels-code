@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 
@@ -9,9 +10,29 @@ from gangge.layer5_llm.base import BaseLLM
 from gangge.layer5_llm.anthropic import AnthropicLLM
 from gangge.layer5_llm.openai_compat import OpenAICompatLLM
 
+logger = logging.getLogger(__name__)
+
 
 def _env(key: str, default: str = "") -> str:
     return os.environ.get(key, default)
+
+
+def _attach_detected_context(llm: BaseLLM, provider: str, base_url: str, model: str) -> None:
+    """把本地服务上报的真实窗口挂到适配器上。
+
+    用户显式配过 ``CONTEXT_WINDOW_TOKENS`` 就不探测——手动配置优先，
+    避免"我以为填了，结果又被改回去"。
+    """
+    if (os.environ.get("CONTEXT_WINDOW_TOKENS", "") or "").strip():
+        return
+    try:
+        from gangge.layer5_llm.local_probe import detect_context_window
+
+        detected = detect_context_window(provider, base_url, model)
+        if detected:
+            llm._detected_context_window = detected
+    except Exception:  # noqa: BLE001 - 探测失败不能影响任务启动
+        logger.debug("[LLM] 上下文窗口探测失败", exc_info=True)
 
 
 def _load_env() -> None:
@@ -36,6 +57,8 @@ _MODEL_ENV: dict[str, tuple[str, str]] = {
     "openai": ("OPENAI_MODEL", "gpt-4o"),
     "deepseek": ("DEEPSEEK_MODEL", "deepseek-chat"),
     "ollama": ("OLLAMA_MODEL", "llama3.1"),
+    "llamacpp": ("LLAMACPP_MODEL", ""),
+    "lmstudio": ("LMSTUDIO_MODEL", ""),
     "qwen": ("QWEN_MODEL", "qwen-max"),
     "zhipu": ("ZHIPU_MODEL", "glm-4-plus"),
     "moonshot": ("MOONSHOT_MODEL", "moonshot-v1-auto"),
@@ -122,13 +145,36 @@ def create_llm(provider: str | None = None) -> BaseLLM:
     elif provider == "ollama":
         base_url = _env("OLLAMA_BASE_URL", "http://localhost:11434/v1")
         model = _env("OLLAMA_MODEL", "llama3.1")
-        return OpenAICompatLLM(
+        llm = OpenAICompatLLM(
             base_url=base_url,
             api_key="ollama",
             model=model,
             max_tokens=max_tokens,
             temperature=temperature,
+            provider="ollama",
         )
+        _attach_detected_context(llm, "ollama", base_url, model)
+        return llm
+
+    elif provider in ("llamacpp", "lmstudio"):
+        # llama.cpp 的 llama-server 与 LM Studio 都暴露 OpenAI 兼容接口：
+        # 模型名由本地实际加载的 GGUF 决定，所以默认留空、由界面探测 /v1/models。
+        default_url = (
+            "http://127.0.0.1:8080/v1" if provider == "llamacpp"
+            else "http://127.0.0.1:1234/v1"
+        )
+        base_url = _env(f"{provider.upper()}_BASE_URL", default_url)
+        model = _env(f"{provider.upper()}_MODEL", "")
+        llm = OpenAICompatLLM(
+            base_url=base_url,
+            api_key=_env(f"{provider.upper()}_API_KEY", "not-needed"),
+            model=model,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            provider=provider,
+        )
+        _attach_detected_context(llm, provider, base_url, model)
+        return llm
 
     elif provider == "qwen":
         api_key = _env("QWEN_API_KEY", "")
@@ -226,7 +272,8 @@ def create_llm(provider: str | None = None) -> BaseLLM:
         raise ValueError(
             f"Unknown LLM provider: {provider}. "
             f"Supported: anthropic, openai, deepseek, qwen, zhipu, moonshot, "
-            f"baichuan, yi, minimax, stepfun, siliconflow, mimo, ollama, custom"
+            f"baichuan, yi, minimax, stepfun, siliconflow, mimo, ollama, "
+            f"llamacpp, lmstudio, custom"
         )
 
 

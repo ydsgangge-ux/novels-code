@@ -456,11 +456,22 @@ function fillProviderSelect(sel, selected) {
 function fillModelSelect(sel, providerId, selected) {
   const spec = providerSpec(providerId);
   const models = spec ? (spec.models || []) : [];
-  sel.innerHTML = models.length
-    ? models.map(m => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join("")
-    : `<option value="">默认模型</option>`;
   const want = selected || (spec && spec.default_model) || "";
-  if (want && [...sel.options].some(o => o.value === want)) sel.value = want;
+  if (sel.tagName === "SELECT") {
+    sel.innerHTML = models.length
+      ? models.map(m => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join("")
+      : `<option value="">默认模型</option>`;
+    if (want && [...sel.options].some(o => o.value === want)) sel.value = want;
+    return;
+  }
+  // 可编辑输入框：本地服务没探测到模型（没启动/刚换端口）时也能手填。
+  const dl = sel.getAttribute("list")
+    ? document.getElementById(sel.getAttribute("list"))
+    : null;
+  if (dl) dl.innerHTML = models.map(m => `<option value="${escapeHtml(m)}"></option>`).join("");
+  sel.placeholder = models.length ? "模型" : "输入模型名称...";
+  // 没有默认模型时也选第一个，和下拉框的可见行为保持一致。
+  sel.value = want || models[0] || "";
 }
 
 const $ = (id) => document.getElementById(id);
@@ -634,7 +645,8 @@ function mountSession(s) {
         <button class="attach" title="添加附件：Word / Excel / PPT / PDF / 图片 / 文本">📎</button>
         <input type="file" class="file-input" multiple hidden>
         <select class="provider-select" title="模型厂商"></select>
-        <select class="model-select" title="本轮使用的模型"></select>
+        <input class="model-select" list="models-${s.id}" placeholder="模型" title="本轮使用的模型（可直接手填）">
+        <datalist id="models-${s.id}"></datalist>
         <label class="toggle"><input type="checkbox" class="auto-allow"> 自动允许</label>
         <span class="hint">轮数 <input class="max-rounds" style="width:44px;background:var(--panel-2);border:1px solid var(--border);border-radius:4px;color:inherit;font-size:11.5px;padding:2px 4px" value="${s.max_rounds}"></span>
         <span class="hint" title="单次回复输出上限；0 或留空 = 用 .env 里的 MAX_TOKENS">输出 <input class="max-tokens" style="width:68px;background:var(--panel-2);border:1px solid var(--border);border-radius:4px;color:inherit;font-size:11.5px;padding:2px 4px" value="${s.max_tokens || 0}"></span>

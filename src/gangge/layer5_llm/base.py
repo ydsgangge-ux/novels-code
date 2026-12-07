@@ -9,6 +9,23 @@ from enum import Enum
 from typing import Any, AsyncIterator, Awaitable, Callable
 
 
+def _parse_context_env(raw: str) -> int:
+    """把 "128K" / "1M" / "131072" 转成 token 数（K=1024，M=1048576）。"""
+    text = str(raw or "").strip().lower().replace(",", "").replace("_", "")
+    if not text:
+        return 0
+    mult = 1
+    if text.endswith("k"):
+        mult, text = 1024, text[:-1]
+    elif text.endswith("m"):
+        mult, text = 1024 * 1024, text[:-1]
+    try:
+        value = int(float(text) * mult)
+    except ValueError:
+        return 0
+    return value if value >= 256 else 0
+
+
 class Role(str, Enum):
     SYSTEM = "system"
     USER = "user"
@@ -226,8 +243,22 @@ class BaseLLM(ABC):
 
     @property
     def max_context_tokens(self) -> int:
-        """Maximum context window size in tokens."""
-        return self.CONTEXT_WINDOW_TOKENS
+        """Maximum context window size in tokens.
+
+        本地服务（llama.cpp / Ollama / LM Studio）连接后会把真实窗口写进
+        ``_detected_context_window``；只有用户没显式改过窗口（仍是默认值）
+        时才采用它，避免覆盖用户的手动配置。
+        """
+        # 宿主显式写在实例上的值（桌面设置页）优先于 .env：设置页已经处理过
+        # "用户没填就不覆盖"，再让 env 盖回去等于白填。CLI 不设实例属性，
+        # 继续走环境变量。
+        explicit = int(self.__dict__.get("CONTEXT_WINDOW_TOKENS") or 0)
+        detected = getattr(self, "_detected_context_window", 0)
+        env_value = _parse_context_env(os.environ.get("CONTEXT_WINDOW_TOKENS", ""))
+        configured = explicit or env_value or int(self.CONTEXT_WINDOW_TOKENS or 0)
+        if detected and configured in (0, 128_000, 131_072):
+            return int(detected)
+        return configured
 
     @abstractmethod
     async def chat(

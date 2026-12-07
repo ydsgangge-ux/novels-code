@@ -221,6 +221,22 @@ PROVIDER_SPECS: dict[str, dict[str, Any]] = {
         "base_url_editable": True,
         "base_url_default": "http://localhost:11434/v1",
     },
+    "llamacpp": {
+        "label": "llama.cpp 本地",
+        "api_key_env": "LLAMACPP_API_KEY",
+        "model_default": "",
+        "models": [],
+        "base_url_editable": True,
+        "base_url_default": "http://127.0.0.1:8080/v1",
+    },
+    "lmstudio": {
+        "label": "LM Studio 本地",
+        "api_key_env": "LMSTUDIO_API_KEY",
+        "model_default": "",
+        "models": [],
+        "base_url_editable": True,
+        "base_url_default": "http://127.0.0.1:1234/v1",
+    },
     "custom": {
         "label": "自定义",
         "label_key": "custom_label",

@@ -5526,6 +5526,35 @@ def _fetch_ollama_models(base_url: str) -> list[str]:
         return []
 
 
+def _fetch_openai_models(base_url: str) -> list[str]:
+    """从 OpenAI 兼容的本地服务（llama.cpp / LM Studio / vLLM）取模型列表。
+
+    llama.cpp 与 LM Studio 都实现了 ``GET /v1/models``；模型名由本地实际
+    加载的 GGUF 决定，不能写死在目录里，所以切到这些厂商时实时探测一次。
+    """
+    try:
+        api_url = base_url.rstrip("/")
+        if not api_url.endswith("/v1"):
+            api_url += "/v1"
+        api_url += "/models"
+
+        req = Request(
+            api_url,
+            method="GET",
+            headers={"Authorization": "Bearer not-needed"},
+        )
+        with urlopen(req, timeout=1.5) as resp:
+            data = json.loads(resp.read().decode())
+        models = []
+        for m in data.get("data", []):
+            name = m.get("id", "")
+            if name and name not in models:
+                models.append(name)
+        return sorted(models)
+    except Exception:
+        return []
+
+
 # ── Helper: 上下文/输出上限的数值解析 ────────────────────────
 def _parse_token_count(text: str, default: int) -> int:
     """把 "128K" / "1M" / "131072" 这类写法转成 token 数（K=1024，M=1048576）。"""
@@ -7117,7 +7146,7 @@ class GanggeDesktop(QMainWindow):
         for _v in (131_072, 204_800, 262_144, 307_200, 524_288, 1_048_576):
             _ctx.addItem(_format_token_count(_v), _v)
         _ctx.setCurrentText(_format_token_count(self._ctx_window_tokens()))
-        _ctx.setToolTip("模型上下文窗口。只影响“用到 92% 就压缩”的触发点和占用率显示。")
+        _ctx.setToolTip("模型上下文窗口。本地模型会自动识别真实窗口；手动填写的非默认值优先生效。")
         cf.addRow("上下文窗口 (tokens)", _ctx)
 
         _out = QComboBox()
@@ -9105,11 +9134,26 @@ class GanggeDesktop(QMainWindow):
             self._api_key_input.clear()
 
         self._model_combo.clear()
-        if key == "ollama":
-            base_url = self._base_url_input.text().strip() or cfg["base_url_default"]
-            ollama_models = _fetch_ollama_models(base_url)
-            if ollama_models:
-                self._model_combo.addItems(ollama_models)
+        # 先把 Base URL 换成这家厂商自己的，再去探测模型：
+        # 拿上一家的地址（比如 DeepSeek）去问本地端口，永远只能得到空列表。
+        saved_url = self._settings.value(f"base_url_{key}", cfg["base_url_default"]) or cfg["base_url_default"]
+        if cfg.get("base_url_editable", False):
+            self._base_url_input.setReadOnly(False)
+            self._base_url_input.setText(saved_url)
+            self._base_url_input.setPlaceholderText(cfg["base_url_default"])
+        else:
+            self._base_url_input.setReadOnly(True)
+            self._base_url_input.setText("")
+            self._base_url_input.setPlaceholderText("(默认地址)")
+
+        if key in ("ollama", "llamacpp", "lmstudio"):
+            fetched = (
+                _fetch_ollama_models(saved_url)
+                if key == "ollama"
+                else _fetch_openai_models(saved_url)
+            )
+            if fetched:
+                self._model_combo.addItems(fetched)
             else:
                 self._model_combo.addItems(cfg["models"])
         elif key == "custom":
@@ -9118,19 +9162,10 @@ class GanggeDesktop(QMainWindow):
             self._model_combo.addItems(cfg["models"])
         sv = self._settings.value(f"model_{key}", cfg["model_default"])
         self._model_combo.setCurrentText(sv)
-        if key == "custom":
+        if key in ("custom", "llamacpp", "lmstudio"):
             self._model_combo.setPlaceholderText("输入模型名称...")
         else:
             self._model_combo.setPlaceholderText("")
-        if cfg.get("base_url_editable", False):
-            self._base_url_input.setReadOnly(False)
-            sv_url = self._settings.value(f"base_url_{key}", cfg["base_url_default"])
-            self._base_url_input.setText(sv_url)
-            self._base_url_input.setPlaceholderText(cfg["base_url_default"])
-        else:
-            self._base_url_input.setReadOnly(True)
-            self._base_url_input.setText("")
-            self._base_url_input.setPlaceholderText("(默认地址)")
 
     _MM_MODEL_PRESETS = {
         "qwen": ["qwen3-vl-plus", "qwen-vl-max", "qwen-vl-plus", "qwen2-vl-72b-instruct"],
@@ -9218,10 +9253,26 @@ class GanggeDesktop(QMainWindow):
                 return None
             from gangge.layer5_llm.anthropic import AnthropicLLM
             return self._apply_llm_limits(AnthropicLLM(api_key=api_key, model=model, max_tokens=self._max_output_tokens(), temperature=temperature, thinking_level=thinking_level))
-        elif provider_key == "ollama":
-            url = self._base_url_input.text().strip() or "http://localhost:11434/v1"
+        elif provider_key in ("ollama", "llamacpp", "lmstudio"):
+            # 本地服务不需要 API Key，模型名由本地实际加载的权重决定。
+            if not model:
+                self._status_label.setText(
+                    f"⚠️ 请填写 {cfg.get('label', provider_key)} 已加载的模型名称"
+                )
+                return None
+            url = self._base_url_input.text().strip() or cfg.get("base_url_default", "")
             from gangge.layer5_llm.openai_compat import OpenAICompatLLM
-            return self._apply_llm_limits(OpenAICompatLLM(base_url=url, api_key="ollama", model=model, max_tokens=self._max_output_tokens(), temperature=temperature, provider="ollama", thinking_level=thinking_level))
+            llm = OpenAICompatLLM(
+                base_url=url,
+                api_key=api_key or ("ollama" if provider_key == "ollama" else "not-needed"),
+                model=model,
+                max_tokens=self._max_output_tokens(),
+                temperature=temperature,
+                provider=provider_key,
+                thinking_level=thinking_level,
+            )
+            self._attach_local_context(llm, provider_key, url, model)
+            return self._apply_llm_limits(llm)
         elif provider_key == "custom":
             base_url = self._base_url_input.text().strip()
             if not base_url:
@@ -9268,7 +9319,7 @@ class GanggeDesktop(QMainWindow):
                 api_key_env = cfg.get("api_key_env", "")
                 if api_key_env:
                     api_key = os.environ.get(api_key_env, "")
-        if not api_key and provider_key not in ("ollama",):
+        if not api_key and provider_key not in ("ollama", "llamacpp", "lmstudio"):
             return None
         from gangge.layer5_llm.openai_compat import OpenAICompatLLM
         # 多模态只做识图：显式钉死 default，别把主模型的思考强度带进来。
@@ -10175,6 +10226,15 @@ class GanggeDesktop(QMainWindow):
     def _thinking_level(self) -> str:
         """当前思考强度档位（default/off/low/medium/high）。"""
         return str(self._thinking_level_combo.currentData() or "default")
+
+    def _attach_local_context(self, llm: BaseLLM, provider: str, base_url: str, model: str) -> None:
+        """本地服务上报的真实上下文窗口挂到实例上（探测失败不影响启动）。"""
+        try:
+            from gangge.layer5_llm.registry import _attach_detected_context
+
+            _attach_detected_context(llm, provider, base_url, model)
+        except Exception:  # noqa: BLE001 - 探测只是优化，不能挡住任务
+            logger.debug("[GUI] 上下文窗口探测失败", exc_info=True)
 
     def _apply_llm_limits(self, llm: BaseLLM) -> BaseLLM:
         """把设置页里的上下文窗口套到实例上（不覆盖 provider 默认值以外的东西）。"""

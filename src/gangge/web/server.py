@@ -30,6 +30,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -88,6 +89,58 @@ def _resolve_model(provider: str | None = None) -> str:
     except Exception:  # noqa: BLE001
         logger.debug("[Web] 读取默认模型失败", exc_info=True)
         return ""
+
+
+#: 本地服务的模型清单缓存：(时间戳, 模型列表)。页面每次打开都会问一次，
+#: 不能每次都去探测三个端口，否则本地服务没开时首屏会被拖慢。
+_LOCAL_MODEL_CACHE: dict[str, tuple[float, list[str]]] = {}
+
+
+def _discover_local_models(provider: str, base_url: str) -> list[str]:
+    """探测本地 OpenAI 兼容服务的已加载模型（0.5s 超时，30s 缓存）。
+
+    llama.cpp / LM Studio 的模型名由本地实际加载的 GGUF 决定，目录里写死
+    没有意义；Ollama 则优先用 /api/tags。探测失败返回空，界面仍可手填。
+    """
+    if not base_url:
+        return []
+    now = time.time()
+    cached = _LOCAL_MODEL_CACHE.get(provider)
+    if cached and now - cached[0] < 30:
+        return list(cached[1])
+
+    root = base_url.rstrip("/")
+    if root.endswith("/v1"):
+        root = root[:-3]
+    urls: list[str] = []
+    if provider == "ollama":
+        urls.append(root + "/api/tags")
+    urls.append(base_url.rstrip("/") + "/models")
+
+    models: list[str] = []
+    for url in urls:
+        try:
+            req = urllib.request.Request(
+                url, headers={"Authorization": "Bearer not-needed"}
+            )
+            with urllib.request.urlopen(req, timeout=0.5) as resp:
+                data = json.loads(resp.read().decode())
+            for item in data.get("models", []) or []:
+                name = str(item.get("name") or "").split(":latest")[0]
+                if name and name not in models:
+                    models.append(name)
+            for item in data.get("data", []) or []:
+                name = str(item.get("id") or "")
+                if name and name not in models:
+                    models.append(name)
+            if models:
+                break
+        except Exception:  # noqa: BLE001 - 服务没开是常态，不该报错
+            continue
+
+    result = sorted(models)
+    _LOCAL_MODEL_CACHE[provider] = (now, result)
+    return result
 
 
 def _trace_failure_summary(output: str, limit: int = 160) -> str:
@@ -408,6 +461,17 @@ async def _run_session(session: WebSession, text: str) -> None:
             llm.max_tokens = session.max_tokens
         except Exception:  # noqa: BLE001
             logger.debug("[Web] 覆盖输出上限失败", exc_info=True)
+
+    # 本地厂商的模型名由服务端实际加载的权重决定，探测不到时可能是空。
+    # 空模型名发出去只会拿到一句厂商 400，不如在这里说清楚。
+    if not (getattr(llm, "model", "") or "").strip():
+        _push(
+            session,
+            "error",
+            text="没有可用的模型名：请在输入框旁的模型框里填写本地服务已加载的模型名。",
+        )
+        session.status = "idle"
+        return
 
     bundle = await build_loop(
         spec,
@@ -944,13 +1008,24 @@ async def list_models() -> dict:
     provider = _current_provider()
     current = _resolve_model(provider or None)
 
+    local_providers = ("ollama", "llamacpp", "lmstudio")
     providers = []
     for pid, spec in PROVIDER_SPECS.items():
         key = (os.environ.get(spec.get("api_key_env", ""), "") or "").strip()
-        configured = pid == "ollama" or bool(key)
+        configured = pid in local_providers or bool(key)
         if pid == "custom":
             configured = bool((os.environ.get("CUSTOM_BASE_URL", "") or "").strip())
         models = list(spec.get("models", []))
+        if pid in local_providers:
+            discovered = _discover_local_models(
+                pid,
+                (
+                    os.environ.get(f"{pid.upper()}_BASE_URL", "")
+                    or spec.get("base_url_default", "")
+                ),
+            )
+            if discovered:
+                models = discovered
         env_model = (os.environ.get(f"{pid.upper()}_MODEL", "") or "").strip()
         if env_model and env_model not in models:
             models.insert(0, env_model)

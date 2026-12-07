@@ -32,6 +32,10 @@ from gangge.layer5_llm.thinking import deep_merge, infer_provider, plan_thinking
 
 logger = logging.getLogger(__name__)
 
+#: 本地推理服务：冷启动/排队会让首包远慢于云端；断开后也要显式关闭连接，
+#: 服务端才会停止生成、释放显存（只丢客户端对象它们会继续跑）。
+_LOCAL_PROVIDERS = {"ollama", "llamacpp", "lmstudio", "vllm"}
+
 
 def _tail_is_repetitive(text: str, window: int = 6000) -> bool:
     """最近一段推理是不是在复读：同一句反复出现，几乎没有新内容。
@@ -102,17 +106,21 @@ class OpenAICompatLLM(BaseLLM):
         if supports_vision is None:
             supports_vision = self._guess_vision(self.model)
         self.supports_vision = supports_vision
+        # 厂商标识：显式传入（registry / 桌面端）优先，否则从 base_url 猜。
+        # 猜不出来就是 custom——这时不发任何厂商私有字段。
+        # 先定厂商，再定看门狗：本地模型冷启动可能要几分钟，不能套用云端的 180s。
+        self.provider = (provider or infer_provider(base_url) or "custom").lower()
+
         # 流式看门狗：首个 chunk / 相邻 chunk 之间允许的最长静默（秒），0 = 关闭。
         # 思考型模型只要还在吐 reasoning 增量就不会被判定为卡死——旧实现用的是
         # loop 层的 600s 总时长，思考久的请求会被整轮误杀。
-        self._first_byte_timeout = float(os.environ.get("LLM_FIRST_BYTE_TIMEOUT", "180") or 0)
+        default_first_byte = "600" if self.provider in _LOCAL_PROVIDERS else "180"
+        self._first_byte_timeout = float(
+            os.environ.get("LLM_FIRST_BYTE_TIMEOUT", default_first_byte) or 0
+        )
         self._idle_timeout = float(
             os.environ.get("LLM_IDLE_TIMEOUT", os.environ.get("LLM_TIMEOUT", "600")) or 0
         )
-
-        # 厂商标识：显式传入（registry / 桌面端）优先，否则从 base_url 猜。
-        # 猜不出来就是 custom——这时不发任何厂商私有字段。
-        self.provider = (provider or infer_provider(base_url) or "custom").lower()
         self.thinking_plan = plan_thinking(
             self.provider, self.model, self.thinking_level, self.max_tokens
         )
@@ -443,6 +451,13 @@ class OpenAICompatLLM(BaseLLM):
             reasoning_loop_min = 30000
         next_loop_check = reasoning_loop_min
         while True:
+            # 用户点了停止 / 浏览器断开：不再等下一轮，直接把上游流关掉。
+            checker = getattr(self, "cancel_check", None)
+            if checker is not None and checker():
+                await self._close_stream(stream)
+                yield ContentBlock(type=ContentType.TEXT, text="", stop_reason="cancelled")
+                return
+
             # 按 chunk 间隔计时，而不是给整次调用设总时长：只要服务端还在发
             # （包括 reasoning 增量），就不算卡死。
             budget = self._first_byte_timeout if not got_first else self._idle_timeout
@@ -457,9 +472,17 @@ class OpenAICompatLLM(BaseLLM):
             except TimeoutError as exc:
                 # "200 + SSE 头都回来了、body 一个字节没有"是真实故障：
                 # 同一条请求原样复刻后 2.2s 就有首包，那次却静默了整整 600s。
+                # 必须先关闭上游连接：本地服务端要等断开才停止生成，否则会继续
+                # 占着显存跑——用户看到的就是"我们报错了，它还在使劲跑"。
+                await self._close_stream(stream)
+                hint = (
+                    "。本地服务可能仍在生成；连接已断开，如仍占用显存请在服务端停止或重启。"
+                    if self.provider in _LOCAL_PROVIDERS
+                    else ""
+                )
                 raise TimeoutError(
                     f"模型 {budget:.0f}s 没有任何输出（"
-                    f"{'首包未到' if not got_first else '输出中断'}），已中止"
+                    f"{'首包未到' if not got_first else '输出中断'}），已中止{hint}"
                 ) from exc
             got_first = True
 
@@ -514,14 +537,7 @@ class OpenAICompatLLM(BaseLLM):
             ):
                 next_loop_check = reasoning_chars + 20000
                 if _tail_is_repetitive("".join(reasoning_parts)):
-                    try:
-                        closer = getattr(stream, "close", None)
-                        if closer is not None:
-                            result = closer()
-                            if hasattr(result, "__await__"):
-                                await result
-                    except Exception:  # noqa: BLE001 - 关闭失败不影响已拿到的内容
-                        logger.debug("[LLM] 关闭流失败", exc_info=True)
+                    await self._close_stream(stream)
                     yield ContentBlock(
                         type=ContentType.TEXT, text="", stop_reason="reasoning_loop"
                     )
@@ -545,6 +561,23 @@ class OpenAICompatLLM(BaseLLM):
         # Some servers end the stream without a finish_reason on the tool frame.
         for block in _flush():
             yield block
+
+        # 正常结束也显式关闭：不关闭的话，部分本地服务会保持连接、
+        # 继续占着推理槽位，下一个请求只能排队。
+        await self._close_stream(stream)
+
+    @staticmethod
+    async def _close_stream(stream: Any) -> None:
+        """尽力关闭上游 SSE 流，让本地服务停止生成。"""
+        try:
+            closer = getattr(stream, "close", None) or getattr(stream, "aclose", None)
+            if closer is None:
+                return
+            result = closer()
+            if hasattr(result, "__await__"):
+                await result
+        except Exception:  # noqa: BLE001 - 关闭失败不能盖住真正的原因
+            logger.debug("[LLM] 关闭流失败", exc_info=True)
 
     async def _open_stream(self, kwargs: dict[str, Any]) -> Any:
         """Open the SSE stream, asking for usage when the server supports it.

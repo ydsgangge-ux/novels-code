@@ -672,6 +672,10 @@ class AgenticLoop:
         self.guard = permission_guard
         self.config = config or LoopConfig()
         self._cancel_check = cancel_check
+        # 让模型适配器也看得到取消信号：客户端断开后，本地服务必须停止生成，
+        # 否则界面已经报错收工，推理进程还在占着显存继续跑。
+        if self.llm is not None:
+            setattr(self.llm, "cancel_check", cancel_check)
         self._stream_callback: StreamCallback | None = None
         # ── Progress Emitter ──
         self.emitter = ProgressEmitter()
