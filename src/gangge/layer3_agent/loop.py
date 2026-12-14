@@ -778,20 +778,22 @@ class AgenticLoop:
         so they get injected into the system prompt. Read-only subagents never
         create the directory or default files.
         """
+        if self.config.read_only:
+            # 子代理不该继承主任务的进度/决策记忆，否则摘要会从“当前进度”开始。
+            return
         gangge_dir = Path(self.config.workspace_dir) / ".gangge"
         progress_file = gangge_dir / "progress.md"
         changelog_file = gangge_dir / "changelog.md"
         decisions_file = gangge_dir / "decisions.md"
 
-        if not self.config.read_only:
-            if not gangge_dir.exists():
-                gangge_dir.mkdir(parents=True, exist_ok=True)
-            if not progress_file.exists():
-                progress_file.write_text(t("memory_progress_title"), encoding="utf-8")
-            if not changelog_file.exists():
-                changelog_file.write_text(t("memory_changelog_title"), encoding="utf-8")
-            if not decisions_file.exists():
-                decisions_file.write_text(t("memory_decisions_title"), encoding="utf-8")
+        if not gangge_dir.exists():
+            gangge_dir.mkdir(parents=True, exist_ok=True)
+        if not progress_file.exists():
+            progress_file.write_text(t("memory_progress_title"), encoding="utf-8")
+        if not changelog_file.exists():
+            changelog_file.write_text(t("memory_changelog_title"), encoding="utf-8")
+        if not decisions_file.exists():
+            decisions_file.write_text(t("memory_decisions_title"), encoding="utf-8")
 
         # Read content
         try:
