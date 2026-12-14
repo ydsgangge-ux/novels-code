@@ -17,6 +17,7 @@ loop 的问答快速路径、stop_guard 的"该不该动手"，以及后续的�
 
 from __future__ import annotations
 
+import re
 from typing import Any, Iterable
 
 #: 明确要求改动工作区的说法。
@@ -46,6 +47,90 @@ ANSWER_WORDS = (
     "explain", "why ", "what is", "describe", "how does", "difference between",
 )
 
+#: 祈使标记：紧挨动作词，说明是“去做”，而不是“为什么/怎么”。
+IMPERATIVE_MARKERS = (
+    "帮我", "帮忙", "请帮", "请你", "麻烦", "替我", "给我",
+    "把", "去", "直接", "先", "然后", "再", "接着", "顺便",
+)
+
+#: 否定：动作词前面紧贴这些词，说明不是命令。
+NEGATION_MARKERS = (
+    "不用", "不要", "别", "无需", "不必", "不需要", "不能", "没法",
+)
+
+#: 疑问标记：紧贴动作词时，动作词是问题的一部分（“为什么修改”“怎么优化”）。
+QUESTION_MARKERS = (
+    "为什么", "为啥", "怎么", "咋", "如何", "是什么", "什么意思", "怎么回事",
+    "是否", "能不能", "可不可以", "要不要", "需不需要", "吗", "呢",
+    "why", "how", "what", "explain",
+)
+
+#: 句末祈使后缀：动作词后面跟着这些，说明是命令。
+IMPERATIVE_SUFFIXES = ("一下", "下", "吧", "呗", "谢谢", "好吗")
+
+_CLAUSE_SEP = re.compile(r"[。！？!?；;\n，,]+")
+
+
+def _clauses(text: str) -> list[str]:
+    return [c.strip() for c in _CLAUSE_SEP.split(text) if c.strip()]
+
+
+def _occurrences(text: str, word: str):
+    start = 0
+    while True:
+        pos = text.find(word, start)
+        if pos < 0:
+            return
+        yield pos, pos + len(word)
+        start = pos + 1
+
+
+def _occurrence_is_command(text: str, start: int, end: int) -> bool:
+    """这一个动作词是不是“要去做”的祈使用法。
+
+    判定不依赖问号：看的是动作词前后的信号。
+    - 前面紧贴“为什么/怎么” → 是问题的一部分；
+    - 前面紧贴“帮我/把/麻烦” → 是命令；
+    - 后面跟着“一下/吧” → 是命令；
+    - 前面有“不用/别” → 是否定。
+    """
+    before = text[max(0, start - 12):start]
+    clause_before = text[:start]
+    after = text[end:end + 6]
+
+    # 动作词本身带疑问后缀（如“改了吗”）——是在问，不是命令。
+    if text[start:end].endswith(("吗", "呢", "么")):
+        return False
+    if any(n in before[-4:] for n in NEGATION_MARKERS):
+        return False
+
+    # 明确祈使 / 句末祈使后缀优先于疑问：“帮我修复这个文件吗”是请求。
+    if any(m in before[-12:] for m in IMPERATIVE_MARKERS):
+        return True
+    if any(s in after for s in IMPERATIVE_SUFFIXES):
+        return True
+
+    # 疑问收尾：“修复这个文件吗”是在问，不是命令。
+    if text.rstrip().endswith(("吗", "呢", "么", "?", "？")):
+        return False
+    # 动作词前面出现疑问词：动作词是“为什么/怎么”问的对象。
+    if any(q in clause_before for q in QUESTION_MARKERS):
+        return False
+    # 动作词前面没有疑问、也没有否定，就按任务处理。
+    return True
+
+
+def _has_command(clause: str) -> bool:
+    for word in (*CHANGE_WORDS, *REFERENCE_WORDS):
+        for start, end in _occurrences(clause, word):
+            if _occurrence_is_command(clause, start, end):
+                return True
+    return False
+
+
+def _has_question(clause: str) -> bool:
+    return any(q in clause for q in QUESTION_MARKERS)
+
 
 def _is_user_role(role: Any) -> bool:
     value = str(getattr(role, "value", role) or "").lower()
@@ -73,22 +158,23 @@ def last_user_text(messages: Iterable[Any]) -> str:
 
 
 def classify(text: str) -> str:
-    """把一条用户消息判成 ``change`` / ``answer`` / ``unknown``。"""
+    """把一条用户消息判成 ``change`` / ``answer`` / ``unknown``。
+
+    先按标点拆句，再逐句找“动作词是不是祈使用法”。这样同一句里既有
+    “为什么”又有“帮我修复”时，会按任务执行；而“为什么需要修改这个文件”
+    里的“修改”被疑问词包住，仍然只回答。
+    """
     lowered = (text or "").lower()
     if not lowered.strip():
         return "unknown"
 
-    wants_change = any(w in lowered for w in CHANGE_WORDS) or any(
-        w in lowered for w in REFERENCE_WORDS
-    )
-    wants_answer = any(w in lowered for w in ANSWER_WORDS)
+    clauses = _clauses(lowered) or [lowered.strip()]
 
-    if wants_change and not wants_answer:
+    if any(_has_command(c) for c in clauses):
         return "change"
-    if wants_answer and not wants_change:
-        return "answer"
-    if wants_change and wants_answer:
-        # 两者都像时按提问处理：误答一句用户会追问，误改一次要回滚。
+
+    wants_answer = any(w in lowered for w in ANSWER_WORDS)
+    if wants_answer or any(_has_question(c) for c in clauses):
         return "answer"
     return "unknown"
 

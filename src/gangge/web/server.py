@@ -359,15 +359,16 @@ def _start_turn(
         ])
     _push(session, "status", status="running")
     session.thread = threading.Thread(
-        target=_thread_main, args=(session, task_text or text), daemon=True,
+        target=_thread_main, args=(session, task_text or text, attachments or []),
+        daemon=True,
         name=f"gangge-web-{session.id}",
     )
     session.thread.start()
 
 
-def _thread_main(session: WebSession, text: str) -> None:
+def _thread_main(session: WebSession, text: str, attachments: list[dict] | None = None) -> None:
     try:
-        asyncio.run(_run_session(session, text))
+        asyncio.run(_run_session(session, text, attachments or []))
     except Exception as exc:  # noqa: BLE001 - must reach the UI, not the console
         logger.exception("[Web] 会话 %s 任务异常", session.id)
         _push(session, "error", text=str(exc))
@@ -387,7 +388,9 @@ def _thread_main(session: WebSession, text: str) -> None:
                 logger.debug("[Web] 启动排队任务失败", exc_info=True)
 
 
-async def _run_session(session: WebSession, text: str) -> None:
+async def _run_session(
+    session: WebSession, text: str, attachments: list[dict] | None = None
+) -> None:
     from gangge.layer4_permission.guard import PermissionDecision
     from gangge.layer5_llm.base import ContentBlock, ContentType, Message, Role
     from gangge.layer5_llm.registry import create_llm
@@ -439,6 +442,9 @@ async def _run_session(session: WebSession, text: str) -> None:
         workspace=session.workspace,
         max_rounds=session.max_rounds,
         auto_allow=session.auto_allow,
+        # 附件元信息要进工具层：VisionTool 按 image_name 找图时靠它，
+        # 只有文件路径、没有 base64 也没关系，工具会回退到 path 读盘。
+        attachments=list(attachments or []),
     )
 
     try:

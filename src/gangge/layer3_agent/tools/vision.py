@@ -58,6 +58,21 @@ def _supports_vision(llm: Any) -> bool:
         return False
 
 
+def _is_image_attachment(att: dict) -> bool:
+    """附件是不是图片：``kind`` / ``media_type`` 优先，最后看扩展名。
+
+    自动选用附件时必须筛掉 Office/PDF/文本——它们也在 ``_attachments`` 里，
+    但没有 ``data``，当成图片读只会给出误导性的报错。
+    """
+    if str(att.get("kind") or "") == "image":
+        return True
+    if str(att.get("media_type") or "").startswith("image/"):
+        return True
+    from gangge.attachments import kind_of
+
+    return kind_of(att.get("path") or att.get("name") or "") == "image"
+
+
 def _strip_data_url(data: str) -> tuple[str, str]:
     """Split an optional ``data:image/png;base64,`` prefix off ``data``.
 
@@ -122,6 +137,7 @@ class VisionTool(BaseTool):
             "识别图片内容。当用户上传了图片或任务涉及图片分析时，调用此工具。"
             "传入用户上传的图片文件名（image_name），工具会自动分析并返回文字描述。"
             "也可以传本地图片的绝对路径（image_path），例如浏览器截图。"
+            "如果当前只有一个图片附件，可以不传任何参数，工具会自动使用它。"
         )
 
     @property
@@ -151,11 +167,6 @@ class VisionTool(BaseTool):
                     "default": "详细描述这张图片的内容",
                 },
             },
-            "anyOf": [
-                {"required": ["image_name"]},
-                {"required": ["image_data"]},
-                {"required": ["image_path"]},
-            ],
         }
 
     # ── input parsing ───────────────────────────────────────────
@@ -181,8 +192,13 @@ class VisionTool(BaseTool):
             image_data = str(att.get("data") or "")
             media_hint = str(att.get("media_type") or "")
             if not image_data:
-                raise ValueError(f"附件 {image_name} 没有图片数据")
-        elif not image_data and image_path:
+                # Web 端附件只落盘、不带 base64：回退到 path 再读。
+                fallback_path = str(att.get("path") or "").strip()
+                if fallback_path:
+                    image_path = fallback_path
+                else:
+                    raise ValueError(f"附件 {image_name} 没有图片数据")
+        if not image_data and image_path:
             p = Path(image_path).expanduser()
             if not p.exists():
                 raise ValueError(f"图片文件不存在: {image_path}")
@@ -220,11 +236,25 @@ class VisionTool(BaseTool):
 
         prompt = str(kwargs.get("prompt") or "").strip() or _DEFAULT_PROMPT
 
+        image_name = str(kwargs.get("image_name") or "").strip()
+        image_data = str(kwargs.get("image_data") or "").strip()
+        image_path = str(kwargs.get("image_path") or "").strip()
+
+        # 部分模型（尤其量化版）面对 anyOf schema 会直接传空参数。
+        # 只有一个图片附件时自动用它，避免在参数校验阶段就失败。
+        if not (image_name or image_data or image_path):
+            images = [a for a in self._attachments.values() if _is_image_attachment(a)]
+            if len(images) == 1:
+                only = images[0]
+                image_path = str(only.get("path") or "").strip()
+                if not image_path:
+                    image_name = str(only.get("name") or "").strip()
+
         try:
             image_data, media_type = self._read_image(
-                str(kwargs.get("image_name") or "").strip(),
-                str(kwargs.get("image_data") or ""),
-                str(kwargs.get("image_path") or "").strip(),
+                image_name,
+                image_data,
+                image_path,
             )
         except ValueError as e:
             return ToolResult(output=f"❌ {e}", is_error=True)

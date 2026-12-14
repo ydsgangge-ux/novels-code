@@ -19,7 +19,7 @@ from gangge.layer3_agent.tools.base import BaseTool, ToolResult
 from gangge.layer3_agent.tools.registry import ToolRegistry
 from gangge.layer4_permission.guard import PermissionDecision, PermissionGuard
 from gangge.layer5_llm.base import Message, Role
-from gangge.runtime.intent import READ_ONLY_TOOLS, tool_policy
+from gangge.runtime.intent import READ_ONLY_TOOLS, classify, tool_policy
 from support.fake_llm import RecordingEmitter, ScriptedLLM, call, say
 
 #: 超过 100 字，避开"回答太短 → 要求先规划"的提醒，让断言只看本次改动。
@@ -87,6 +87,25 @@ def test_tool_policy_only_downgrades_questions():
     assert tool_policy("没做解卦吗？为什么要摇8次？") == "read_only"
     assert tool_policy("把按钮改成蓝色") == "all"
     assert tool_policy("") == "all"
+
+
+def test_mixed_question_and_command_runs_the_task():
+    """同一句里既问原因又要求动手：必须按任务走，不能只解释。"""
+    assert tool_policy("为什么这个页面打不开？帮我修复一下") == "all"
+    # 不打问号也要认出来：判定看的是“帮我”这类祈使信号，不是标点。
+    assert tool_policy("为什么这个页面打不开 帮我修复一下") == "all"
+    assert tool_policy("这个页面打不开 修复一下") == "all"
+    assert classify("为什么需要修改，帮我改一下") == "change"
+
+
+def test_question_about_an_action_stays_readonly():
+    """动作词是“为什么/怎么”问的对象，不是命令；同样不依赖问号。"""
+    assert tool_policy("为什么需要修改这个文件？") == "read_only"
+    assert tool_policy("这个文件为什么需要修改") == "read_only"
+    assert tool_policy("怎么优化这个查询") == "read_only"
+    assert tool_policy("修复这个文件吗") == "read_only"
+    assert classify("改了吗") == "answer"
+    assert classify("why should i add a button") == "answer"
 
 
 def test_readonly_set_includes_web_search():

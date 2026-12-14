@@ -198,3 +198,42 @@ def test_message_queues_while_busy(client, tmp_path):
 def test_models_endpoint_has_shape(client):
     data = client.get("/api/models").json()
     assert "current" in data and "options" in data
+
+
+def test_turn_forwards_attachments_to_task_thread(monkeypatch, tmp_path):
+    """上传的附件元信息必须进任务线程，否则 vision 按 image_name 找不到图。"""
+    import threading
+
+    captured = {}
+    done = threading.Event()
+
+    def fake_thread_main(session, text, attachments=None):
+        captured.update(session=session, text=text, attachments=attachments)
+        done.set()
+
+    monkeypatch.setattr(web_server, "_thread_main", fake_thread_main)
+
+    class _Loop:
+        def call_soon_threadsafe(self, *args, **kwargs):
+            pass
+
+    class _Queue:
+        def put_nowait(self, event):
+            pass
+
+    session = web_server.WebSession(
+        id="s-attach",
+        name="t",
+        workspace=str(tmp_path),
+        auto_allow=True,
+        max_rounds=1,
+        main_loop=_Loop(),
+        queue=_Queue(),
+    )
+    atts = [{"name": "a.png", "path": str(tmp_path / "a.png"), "kind": "image"}]
+
+    web_server._start_turn(session, "看图", "看图\n[附件] a.png", atts)
+
+    assert done.wait(2)
+    assert captured["attachments"] == atts
+
