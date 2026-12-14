@@ -13,6 +13,10 @@ loop 的问答快速路径、stop_guard 的"该不该动手"，以及后续的�
 
 ``unknown`` 不强制动手——误把提问当任务，会让模型对着"这个项目是做什么的"
 去改文件；宁可少拦一次，也不要把闲聊变成改动。
+
+2026-12-14 起，loop 的路径选择改成"AI 先判 answer/task，关键词只做提示"，
+见 :data:`AI_INTENT_SYSTEM_PROMPT` 与 :func:`keyword_hint`；:func:`classify`
+仍供 stop_guard 和离线兜底使用。
 """
 
 from __future__ import annotations
@@ -201,7 +205,8 @@ READ_ONLY_TOOLS: tuple[str, ...] = (
     "web_search",
     "web_fetch",
     "recall_conversation",
-    "chat_log",
+    # chat_log 会往 workspace/.gangge/chat_logs 写文件，不是只读工具：
+    # 放进这里会让问答路径一调它就回退主循环，还会产生 git 检查点。
 )
 
 
@@ -218,3 +223,54 @@ def tool_policy(text: str) -> str:
     文件；这是有意选择的偏保守方向。
     """
     return "read_only" if classify(text) == "answer" else "all"
+
+
+#: AI 意图判定的提示词。关键词只作为"提示"，最终由模型按整句语义判断。
+#:
+#: 只有两个出口：``answer`` 走单轮问答，``task`` 走主循环。不在这里区分
+#: "analyze/change"——是否需要写文件由主循环里的模型自己决定，避免多一层
+#: 猜错就锁死执行路径。
+AI_INTENT_SYSTEM_PROMPT = """你是意图分类器。只输出一个词：answer 或 task。
+
+answer：不需要查看项目文件，凭已有信息就能回答。典型是概念解释、原因分析、
+        对已知代码片段的追问。
+task：需要查看/分析项目代码，或需要修改文件。典型是"分析这个项目"、
+      "看看项目结构"、"梳理模块"、"修复这个 bug"、"创建一个页面"。
+      同时包含提问和任务时，一律选 task。
+不确定时选 task——多看几个文件，比该看却没看要好。"""
+
+
+def keyword_hint(text: str) -> tuple[str, list[str]]:
+    """规则侧的"提示"，不是判决。
+
+    返回 ``(task|answer, 命中词)``。``unknown`` 归到 ``task``，保持旧行为：
+    看不出来时宁可让它动手，也不要对着项目空谈。
+    """
+    lowered = (text or "").lower()
+    hits: list[str] = []
+    for word in (*CHANGE_WORDS, *REFERENCE_WORDS):
+        if word in lowered:
+            hits.append(word)
+    if not hits:
+        for word in (*ANSWER_WORDS, *QUESTION_MARKERS):
+            if word in lowered:
+                hits.append(word)
+    # 去重并保持出现顺序，提示里不需要重复词。
+    seen: set[str] = set()
+    unique = [w for w in hits if not (w in seen or seen.add(w))]
+    raw = classify(text)
+    return ("answer" if raw == "answer" else "task"), unique[:8]
+
+
+def parse_ai_intent(text: str) -> str:
+    """从模型输出里取 ``answer`` / ``task``；取不到返回空串。"""
+    lowered = (text or "").strip().lower()
+    match = re.search(r"\b(answer|task)\b", lowered)
+    if match:
+        return match.group(1)
+    # 兼容模型用中文回答。
+    if "回答" in lowered and "任务" not in lowered:
+        return "answer"
+    if "任务" in lowered and "回答" not in lowered:
+        return "task"
+    return ""

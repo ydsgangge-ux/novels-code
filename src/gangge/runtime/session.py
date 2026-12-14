@@ -276,6 +276,7 @@ async def build_loop(
         workspace_dir=spec.workspace,
         system_prompt=system_text,
         plan_mode=spec.plan_mode,
+        enable_ai_intent=True,
         project_map=spec.project_map,
         file_registry=spec.file_registry,
         memory_bank_progress=spec.memory_bank_progress,

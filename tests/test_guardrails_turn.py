@@ -224,6 +224,55 @@ class TestStopGuard:
         assert "还没有验证" in verdict.message
         assert "auth.py" in verdict.message
 
+    def test_document_verification_failure_does_not_ask_for_pytest(self):
+        verdict = StopGuard().decide(_state(
+            has_modified_files=True,
+            files_touched=["notes.txt"],
+            verification_kind="document",
+            verification_note="notes.txt: 空文件",
+            tool_history=[{"name": "write_file", "is_error": False}],
+        ))
+        assert verdict.action == "continue"
+        assert "文档校验没有通过" in verdict.message
+        assert "空文件" in verdict.message
+        assert "pytest" not in verdict.message
+
+    def test_structured_verification_failure_asks_to_fix_format(self):
+        verdict = StopGuard().decide(_state(
+            has_modified_files=True,
+            files_touched=["result.json"],
+            verification_kind="structured",
+            verification_note="result.json: JSONDecodeError",
+            tool_history=[{"name": "write_file", "is_error": False}],
+        ))
+        assert verdict.action == "continue"
+        assert "格式校验没有通过" in verdict.message
+        assert "JSON" in verdict.message
+        assert "pytest" not in verdict.message
+
+    def test_office_verification_failure_asks_to_regenerate(self):
+        verdict = StopGuard().decide(_state(
+            has_modified_files=True,
+            files_touched=["report.docx"],
+            verification_kind="office",
+            verification_note="report.docx: 文档没有段落或表格",
+            tool_history=[{"name": "write_file", "is_error": False}],
+        ))
+        assert verdict.action == "continue"
+        assert "Office/PDF" in verdict.message
+        assert "没有段落" in verdict.message
+        assert "pytest" not in verdict.message
+
+    def test_verified_document_is_allowed_to_stop(self):
+        verdict = StopGuard().decide(_state(
+            has_modified_files=True,
+            verified_after_write=True,
+            verification_kind="document",
+            files_touched=["notes.txt"],
+            tool_history=[{"name": "write_file", "is_error": False}],
+        ))
+        assert verdict is None
+
     def test_verified_turn_is_allowed_to_stop(self):
         verdict = StopGuard().decide(_state(
             has_modified_files=True,

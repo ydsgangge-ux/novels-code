@@ -29,7 +29,8 @@ from gangge.layer3_agent.prompts.system import (
     detect_empty_workspace,
 )
 from gangge.layer3_agent.progress_emitter import ProgressEmitter, EventType
-from gangge.runtime.intent import READ_ONLY_TOOLS, tool_policy
+from gangge.runtime.intent import READ_ONLY_TOOLS
+from gangge.runtime.intent import AI_INTENT_SYSTEM_PROMPT, keyword_hint, parse_ai_intent
 from gangge.runtime.intent import last_user_text as _last_user_text
 from gangge.i18n import t
 from gangge.layer4_tools.mcp_client import MCPClientManager
@@ -413,6 +414,10 @@ class LoopConfig:
     #: 只读模式：不写 memory bank / progress / changelog / 文件清单。
     #: 子代理靠它保证“只读”不是只靠工具白名单。
     read_only: bool = False
+
+    #: 让模型先判断"这句是问答还是要动手"，关键词只作为提示；两者冲突时
+    #: 再问一次模型复核。默认关闭：单测和子代理不需要多付一次很短的请求。
+    enable_ai_intent: bool = False
 
     # ── Project map: file index injected into system prompt ──
     project_map: str = ""
@@ -1131,6 +1136,62 @@ class AgenticLoop:
         ):
             defs.extend(self.mcp_manager.build_tool_definitions())
         return defs
+
+    async def _judge_intent(self, text: str, hint: str, hits: list[str]) -> str:
+        """让模型先判"问答还是动手"，关键词只当提示。
+
+        冲突时再问一次模型复核；复核失败/输出非法就回到关键词结论。
+        这比继续维护"分析一下/分析/梳理/看看"的词表更稳：关键词漏了，
+        模型还能按语义把"分析项目"判成 task。
+        """
+        if not (text or "").strip() or self.llm is None:
+            return hint
+
+        hint_line = f"关键词提示（仅供参考，不是规则）：{hint}"
+        if hits:
+            hint_line += f"；命中：{'、'.join(hits)}"
+        first_prompt = f"用户消息：\n{text}\n\n{hint_line}"
+
+        try:
+            first_response = await self.llm.chat(
+                messages=[Message(role=Role.USER, content=first_prompt)],
+                tools=None,
+                system=AI_INTENT_SYSTEM_PROMPT,
+            )
+            first = parse_ai_intent(getattr(first_response, "text", "") or "")
+            logger.info(
+                "[Loop] AI 意图初判=%s 关键词提示=%s usage=%s",
+                first or "<invalid>", hint,
+                usage_totals(getattr(first_response, "usage", {}) or {}),
+            )
+            if not first:
+                return hint
+            if first == hint:
+                return first
+
+            # 冲突：把关键词命中项摆到模型面前，让它复核一次。
+            remind_prompt = (
+                f"用户消息：\n{text}\n\n"
+                f"关键词提示认为这句话是 {hint}（命中：{'、'.join(hits) or '无'}），"
+                f"但你刚才判断为 {first}。请复核：如果关键词提示不符合语义，可以忽略；"
+                "如果确实需要查看项目或动手，输出 task；如果只需解释，输出 answer。\n"
+                "只输出一个词。"
+            )
+            second_response = await self.llm.chat(
+                messages=[Message(role=Role.USER, content=remind_prompt)],
+                tools=None,
+                system=AI_INTENT_SYSTEM_PROMPT,
+            )
+            second = parse_ai_intent(getattr(second_response, "text", "") or "")
+            final = second or first
+            await self._emit(ContentBlock(
+                type=ContentType.TEXT,
+                text=f"🧭 关键词提示为 {hint}，AI 复核后判为 {final}\n",
+            ))
+            return final
+        except Exception:  # noqa: BLE001 - 判定失败不能挡住任务
+            logger.debug("[Loop] AI 意图判定失败，回退关键词", exc_info=True)
+            return hint
 
     def _build_qa_system_prompt(self) -> str:
         """问答模式的系统提示：只读、不催工具。
@@ -1950,11 +2011,37 @@ class AgenticLoop:
         # Imported lazily so layer 3 stays usable without the runtime package.
         from gangge.runtime import events as runtime_events
 
-        write_tools = ("write_file", "edit_file", "create_tool")
+        write_tools = ("write_file", "edit_file", "apply_patch", "create_tool")
         last_write = max(
             (i for i, e in enumerate(executions) if e.tool_name in write_tools),
             default=-1,
         )
+        files_touched = [
+            path
+            for path, info in file_registry.items()
+            if info.get("last_action") in write_tools
+        ]
+        verified_after_write = (
+            any(
+                not e.is_error and self._is_verification_call(e.tool_name, e.input)
+                for e in executions[last_write + 1 :]
+            )
+            if last_write >= 0
+            else False
+        )
+        verification_kind = "code"
+        verification_note = ""
+        if last_write >= 0 and files_touched:
+            # 文档/结构化数据/Office 不跑测试，做一次轻量结构校验：
+            # .txt/.md 存在且非空即通过；json/csv 能解析；docx/xlsx/pptx/pdf
+            # 能打开且结构非空。代码文件仍走原来的 run_tests / lint_check。
+            from gangge.runtime.file_verify import verify_files
+
+            ok, verification_kind, verification_note = verify_files(
+                files_touched[:20], self.config.workspace_dir
+            )
+            if ok and verification_kind != "code":
+                verified_after_write = True
         state = {
             "round": round_num,
             "text": text or "",
@@ -1964,22 +2051,13 @@ class AgenticLoop:
             # 只认"真的验证过"：lint_check / run_tests，或 bash 里跑的是
             # pytest / tsc / ruff 这类命令。`bash ls` 不算——否则弱模型一句
             # 列目录就能骗过 require_verification。
-            "verified_after_write": (
-                any(
-                    not e.is_error and self._is_verification_call(e.tool_name, e.input)
-                    for e in executions[last_write + 1 :]
-                )
-                if last_write >= 0
-                else False
-            ),
+            "verified_after_write": verified_after_write,
+            "verification_kind": verification_kind,
+            "verification_note": verification_note,
             "tool_history": [
                 {"name": e.tool_name, "is_error": e.is_error} for e in executions[-30:]
             ],
-            "files_touched": [
-                path
-                for path, info in file_registry.items()
-                if info.get("last_action") in write_tools
-            ],
+            "files_touched": files_touched,
             "todo_all": list(todo_all or []),
             "todo_pending": list(todo_pending or []),
         }
@@ -2965,7 +3043,15 @@ class AgenticLoop:
         # 从问答路径掉回工具循环时，这仍然是个提问——别拿"新任务要先用
         # TodoWrite 制定计划"去催它（用户只是问了一句为什么）。
         qa_fallback = False
-        if tool_policy(last_user_text) == "read_only":
+        keyword_intent, keyword_hits = keyword_hint(last_user_text)
+        intent = keyword_intent
+        if self.config.enable_ai_intent and last_user_text.strip():
+            intent = await self._judge_intent(last_user_text, keyword_intent, keyword_hits)
+        logger.info(
+            "[Loop] 意图=%s（关键词提示=%s，命中=%s，AI判定启用=%s）",
+            intent, keyword_intent, keyword_hits, self.config.enable_ai_intent,
+        )
+        if intent == "answer":
             await self._emit(ContentBlock(
                 type=ContentType.TEXT,
                 text="📋 检测到问答请求，先查再答\n",
@@ -2985,17 +3071,31 @@ class AgenticLoop:
                 system=self._build_qa_system_prompt(),
             )
             answer_text = (response.text or "").strip()
-            if not answer_text or looks_like_pseudo_tool_call(answer_text):
-                # 兜底：没答出来，或者答的是伪装成正文的工具调用。别把这种东西
-                # 交给用户，也别赌第二次——直接转回正常工具循环。
+            # "好的，让我先看看项目结构"不是答案，是开场白。问答路径只发一次
+            # 请求、不执行工具，把它当最终结果就是"说要分析、实际什么都没看"。
+            promise_to_act = bool(re.search(
+                r"(让我|我先|我来|我这就|稍等).{0,8}(看看|看一下|查一下|找一下|读一下|分析|确认)",
+                answer_text,
+            ))
+            if (
+                not answer_text
+                or looks_like_pseudo_tool_call(answer_text)
+                or getattr(response, "tool_calls", None)
+                or promise_to_act
+            ):
+                # 兜底：没答出来、答的是伪装成正文的工具调用、或者只是说
+                # "让我先看看"——都别交给用户，直接转回正常工具循环。
                 qa_seed_tokens = usage_totals(response.usage)
                 qa_fallback = True
                 self._end_step(qa_step, response=response)
                 logger.warning(
-                    "[Loop] Q&A path produced no usable answer (empty=%s, pseudo_call=%s); "
+                    "[Loop] Q&A path produced no usable answer "
+                    "(empty=%s, pseudo_call=%s, tool_calls=%s, promise=%s); "
                     "falling back to the tool loop",
                     not answer_text,
                     bool(answer_text),
+                    bool(getattr(response, "tool_calls", None)),
+                    promise_to_act,
                 )
                 await self._emit(ContentBlock(
                     type=ContentType.TEXT,

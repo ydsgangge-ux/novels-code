@@ -220,6 +220,7 @@ async def execute_task(
         max_tool_rounds=max_rounds,
         workspace_dir=workspace,
         project_context=project_context,
+        enable_ai_intent=True,
         system_prompt=build_system_prompt(workspace_dir=workspace, project_context=project_context),
         ask_user_callback=_ask_user_callback,
     )

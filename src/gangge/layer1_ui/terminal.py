@@ -274,6 +274,7 @@ class GanggeApp(App):
             config = LoopConfig(
                 workspace_dir=self.workspace_dir,
                 plan_mode=self.plan_mode,
+                enable_ai_intent=True,
                 max_tool_rounds=max_rounds,
             )
 

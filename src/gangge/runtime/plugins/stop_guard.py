@@ -143,13 +143,34 @@ class StopGuard:
 
         files = state.get("files_touched") or []
         listed = "、".join(f"`{f}`" for f in files[:3]) or "修改过的文件"
-        message = (
-            f"你已经修改了 {listed}，但**还没有验证**。\n"
-            "请立刻运行一次验证，例如：\n"
-            "- `bash`: python -m pytest -q / python -c \"import 模块名\" / 项目启动命令\n"
-            "- `lint_check`: 检查语法错误\n"
-            "只有验证通过之后，才能说任务完成。如果验证失败，请根据报错继续修复。"
-        )
+        kind = state.get("verification_kind") or "code"
+        note = (state.get("verification_note") or "").strip()[:300]
+        if kind == "office":
+            message = (
+                f"你写入了 {listed}，但 Office/PDF 文件没有通过结构校验"
+                + (f"：{note}" if note else "") + "。\n"
+                "请重新生成或修复文件，确认能正常打开、且不是空文档/空表格/空幻灯片。"
+            )
+        elif kind == "structured":
+            message = (
+                f"你写入了 {listed}，但格式校验没有通过"
+                + (f"：{note}" if note else "") + "。\n"
+                "请修正 JSON/YAML/CSV/XML 等格式后重试，确认能重新解析。"
+            )
+        elif kind == "document":
+            message = (
+                f"你写入了 {listed}，但文档校验没有通过"
+                + (f"：{note}" if note else "") + "。\n"
+                "请确认文件确实存在且内容非空。"
+            )
+        else:
+            message = (
+                f"你已经修改了 {listed}，但**还没有验证**。\n"
+                "请立刻运行一次验证，例如：\n"
+                "- `bash`: python -m pytest -q / python -c \"import 模块名\" / 项目启动命令\n"
+                "- `lint_check`: 检查语法错误\n"
+                "只有验证通过之后，才能说任务完成。如果验证失败，请根据报错继续修复。"
+            )
         self._fired.add("verify")
         self._nudges += 1
         self.trips += 1

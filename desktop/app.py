@@ -747,6 +747,7 @@ class GanggeWorker(QThread):
             workspace_dir=self.workspace,
             system_prompt=system_text,
             plan_mode=self.plan_mode,
+            enable_ai_intent=True,
             project_map=self.project_map,
             file_registry=self.file_registry,
             memory_bank_progress=self.memory_bank_progress,
