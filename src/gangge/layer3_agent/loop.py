@@ -701,7 +701,9 @@ class AgenticLoop:
                 _tool._state = self.todo_state
         # 界面按 500ms 轮询镜像任务清单。工具与 loop 现在都写这份私有 state，
         # 不登记的话界面读到的还是模块级单例（永远空 → 任务窗口一直没内容）。
-        publish_active_state(self.todo_state)
+        # 只读子代理不能登记：否则并行子代理会把主任务的清单顶掉。
+        if not self.config.read_only:
+            publish_active_state(self.todo_state)
         self._llm_failures: int = 0  # consecutive LLM call failures
         self._last_streamed: int = 0  # chars already shown to the UI by streaming
         # 最近一次验证结果：滑窗/压缩会把它从历史里裁掉，所以每轮重新注入
@@ -741,6 +743,9 @@ class AgenticLoop:
         - 大 server（估算超过阈值）→ 注册但不可见，等 ``tool_search`` 揭示；
         - 小 server → 直接 reveal，省掉一次搜索往返。
         """
+        if self.config.read_only:
+            # 子代理不启动 MCP 进程：并发下会重复拉起服务，也违背只读定位。
+            return
         ws = self.config.workspace_dir or "."
         try:
             self.mcp_manager = MCPClientManager.from_workspace(ws)
