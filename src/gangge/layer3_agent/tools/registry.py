@@ -61,6 +61,7 @@ TOOL_PHASES: dict[str, int] = {
     "everything_search": PHASE_EXPLORE,
     "find_symbol":    PHASE_EXPLORE,
     "find_references": PHASE_EXPLORE,
+    "parallel_research": PHASE_EXPLORE,  # 只读并行子代理
     "TodoWrite":      PHASE_EXPLORE,
     "chat_log":       PHASE_EXPLORE,  # 纯聊天记录 — 不需要其他工具时的出口
     "recall_conversation": PHASE_EXPLORE,  # 搜索历史对话 — 跨会话记忆
@@ -138,6 +139,7 @@ AGENT_PROFILES = {
             "list_dir", "read_file", "grep", "glob",
             "everything_search",
             "find_symbol", "find_references", "TodoWrite", "chat_log", "recall_conversation",
+            "parallel_research",
             # Phase 2: Write
             "write_file", "edit_file", "apply_patch", "create_tool",
             # Discovery (always visible even though it is listed here)
@@ -176,7 +178,7 @@ AGENT_PROFILES = {
             # 生成脚本要用 shell，生成后要能自查
             "bash", "lint_check", "run_tests", "browser_debug",
             "TodoWrite", "ask_user", "tool_search", "vision",
-            "package_info", "qoder_delegate",
+            "package_info", "qoder_delegate", "parallel_research",
         },
     },
     "novel": {
@@ -224,6 +226,8 @@ AGENT_PROFILES = {
             "TodoWrite", "ask_user", "chat_log",
             # Can write findings
             "write_file", "edit_file",
+            # 只读并行调查
+            "parallel_research",
             # Image recognition + generation
             "vision", "generate_image",
         },
@@ -315,6 +319,7 @@ PROFILE_CORE: dict[str, set[str]] = {
         "ask_user",
         "chat_log",
         "tool_search",
+        "parallel_research",
         "qoder_delegate",
         "blender",
     },
@@ -347,13 +352,13 @@ PROFILE_CORE: dict[str, set[str]] = {
         "write_file", "edit_file", "apply_patch", "create_tool",
         "bash", "lint_check", "run_tests", "browser_debug",
         "TodoWrite", "ask_user", "tool_search", "vision",
-        "package_info", "qoder_delegate",
+        "package_info", "qoder_delegate", "parallel_research",
     },
     "research": {
         "web_search", "web_fetch", "package_info", "grep", "glob",
         "everything_search", "read_file", "list_dir",
         "TodoWrite", "ask_user", "chat_log", "write_file", "edit_file",
-        "vision", "generate_image", "tool_search",
+        "vision", "generate_image", "tool_search", "parallel_research",
     },
 }
 
@@ -588,6 +593,8 @@ def create_tool_registry(
     llm: Any | None = None,
     multimodal_llm: Any | None = None,  # separate multimodal LLM for vision tool
     attachments: list[dict] | None = None,  # pre-loaded attachment data for vision tool
+    cancel_check: Callable[[], bool] | None = None,  # 让工具（子代理）继承取消
+    progress_callback: Callable[[str], None] | None = None,  # 子代理进度
 ) -> ToolRegistry:
     """Create a ToolRegistry with all built-in tools registered.
 
@@ -640,6 +647,20 @@ def create_tool_registry(
         logger.debug("[Registry] Package info tool skipped: %s", e)
     registry.register(FindSymbolTool(workspace=workspace))
     registry.register(FindReferencesTool(workspace=workspace))
+
+    # ── 只读并行子代理（2–4 个独立调查同时跑）──
+    try:
+        from gangge.layer3_agent.tools.parallel_research import ParallelResearchTool
+
+        registry.register(ParallelResearchTool(
+            workspace=workspace,
+            llm=llm,
+            cancel_check=cancel_check,
+            progress=progress_callback,
+        ))
+        logger.info("[Registry] parallel_research registered — 只读并行子代理")
+    except Exception as e:  # noqa: BLE001 - 子代理注册失败不能拦住主流程
+        logger.warning("[Registry] parallel_research skipped: %s", e)
 
     # ── Office：docx / xlsx / pptx 的结构化读取与校验 ──
     # 注册但默认隐藏（coding profile 的工具集里没有它们），模型需要时用

@@ -700,6 +700,8 @@ class GanggeWorker(QThread):
             llm=self.llm,
             multimodal_llm=self.multimodal_llm,
             attachments=self._attachments,
+            cancel_check=lambda: self._cancel,
+            progress_callback=lambda msg: self.text_block.emit(msg + "\n", "system"),
         )
         _t1 = time.monotonic()
         _cost = _t1 - _t0

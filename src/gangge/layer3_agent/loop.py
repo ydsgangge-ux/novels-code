@@ -407,6 +407,12 @@ class LoopConfig:
     workspace_dir: str = "."
     project_context: str = ""
     plan_mode: bool = False
+    #: 只读子代理不需要 shadow git 检查点；关掉能避免多个子代理同时
+    #: 在同一个工作区 init/commit 而互相抢锁。
+    enable_git_checkpoint: bool = True
+    #: 只读模式：不写 memory bank / progress / changelog / 文件清单。
+    #: 子代理靠它保证“只读”不是只靠工具白名单。
+    read_only: bool = False
 
     # ── Project map: file index injected into system prompt ──
     project_map: str = ""
@@ -764,22 +770,23 @@ class AgenticLoop:
         """Auto-load memory bank files from .gangge/ directory.
 
         Reads progress.md, changelog.md, and decisions.md into config fields
-        so they get injected into the system prompt.
+        so they get injected into the system prompt. Read-only subagents never
+        create the directory or default files.
         """
         gangge_dir = Path(self.config.workspace_dir) / ".gangge"
         progress_file = gangge_dir / "progress.md"
         changelog_file = gangge_dir / "changelog.md"
         decisions_file = gangge_dir / "decisions.md"
 
-        # Create .gangge/ with defaults if missing
-        if not gangge_dir.exists():
-            gangge_dir.mkdir(parents=True, exist_ok=True)
-        if not progress_file.exists():
-            progress_file.write_text(t("memory_progress_title"), encoding="utf-8")
-        if not changelog_file.exists():
-            changelog_file.write_text(t("memory_changelog_title"), encoding="utf-8")
-        if not decisions_file.exists():
-            decisions_file.write_text(t("memory_decisions_title"), encoding="utf-8")
+        if not self.config.read_only:
+            if not gangge_dir.exists():
+                gangge_dir.mkdir(parents=True, exist_ok=True)
+            if not progress_file.exists():
+                progress_file.write_text(t("memory_progress_title"), encoding="utf-8")
+            if not changelog_file.exists():
+                changelog_file.write_text(t("memory_changelog_title"), encoding="utf-8")
+            if not decisions_file.exists():
+                decisions_file.write_text(t("memory_decisions_title"), encoding="utf-8")
 
         # Read content
         try:
@@ -801,6 +808,8 @@ class AgenticLoop:
         Parses the LLM's memory-bank block and writes to progress.md, changelog.md, and decisions.md.
         """
         if not update_text.strip():
+            return
+        if self.config.read_only:
             return
         gangge_dir = Path(self.config.workspace_dir) / ".gangge"
         progress_file = gangge_dir / "progress.md"
@@ -880,7 +889,7 @@ class AgenticLoop:
 
     def _patch_progress_validation(self, validation: str) -> None:
         """只更新 progress.md 里的“验证状态”一行，不动其他内容。"""
-        if not self.config.workspace_dir:
+        if self.config.read_only or not self.config.workspace_dir:
             return
         path = Path(self.config.workspace_dir) / ".gangge" / "progress.md"
         try:
@@ -937,7 +946,7 @@ class AgenticLoop:
         This is the key fix: progress.md is updated in real-time by code,
         not waiting for the LLM to output a memory-bank block.
         """
-        if not self.config.workspace_dir:
+        if self.config.read_only or not self.config.workspace_dir:
             return
         gangge_dir = Path(self.config.workspace_dir) / ".gangge"
         gangge_dir.mkdir(parents=True, exist_ok=True)
@@ -1082,7 +1091,7 @@ class AgenticLoop:
 
     async def _git_checkpoint(self, label: str) -> str | None:
         """Run Shadow Git checkpoint in a thread to avoid blocking the event loop."""
-        if not self.config.workspace_dir:
+        if not self.config.enable_git_checkpoint or not self.config.workspace_dir:
             return None
         try:
             from gangge.layer4_tools.shadow_git import ShadowGit
@@ -3802,7 +3811,7 @@ class AgenticLoop:
 
         self.emitter.emit(EventType.WARNING, "达到最大工具调用轮数限制")
 
-        if self.config.workspace_dir:
+        if self.config.workspace_dir and not self.config.read_only:
             gangge_dir = Path(self.config.workspace_dir) / ".gangge"
             gangge_dir.mkdir(parents=True, exist_ok=True)
             changelog_file = gangge_dir / "changelog.md"

@@ -241,6 +241,8 @@ async def build_loop(
         llm=llm,
         multimodal_llm=multimodal_llm,
         attachments=spec.attachments,
+        cancel_check=cancel_check,
+        progress_callback=emit,
     )
 
     # ── 4. Guardrail pipeline (schema repair / result pruning / repeat guard) ──
