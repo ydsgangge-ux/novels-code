@@ -1,0 +1,20 @@
+{
+  "read_file": "Read a file's contents. Supports offset and limit for reading part of a large file. Automatically detects image files and returns basic information. `path` must not be empty. Example: read_file(path=\"src/main.py\") or read_file(path=\"big.log\", offset=1, limit=50)",
+  "write_file": "Write content to a file. Overwrites if the file exists; parent directories are created automatically. Always make sure `path` and `content` are filled in before calling; never pass an empty object {}. Correct example: write_file(path=\"src/main.py\", content=\"print('hello')\"). Wrong: write_file(path=\"\", content=\"\") or write_file()",
+  "edit_file": "Edit a file by search-and-replace. Provide `old_str` and `new_str`; the exact `old_str` is replaced. Best for small local changes; avoids rewriting the whole file. `path`, `old_str` and `new_str` must all be non-empty. Example: edit_file(path=\"src/main.py\", old_str=\"print('old')\", new_str=\"print('new')\")",
+  "apply_patch": "Apply a multi-file patch. The patch must start with `*** Begin Patch` and end with `*** End Patch`; use context lines plus `+`/`-` lines. Preferred for changing existing files because it does not repeat the whole file.",
+  "bash": "Run a shell command. On Windows the executor is PowerShell. Use it to install dependencies, run tests and start servers; a server must return immediately (use Start-Process on Windows, `&` on Linux), then verify with a separate request.",
+  "grep": "Search file contents with a regular expression. Prefer this over reading whole files.",
+  "glob": "Find files by name pattern, for example **/*.py.",
+  "list_dir": "List the entries of a directory.",
+  "TodoWrite": "Create and update the task list. Use it to plan multi-step work; the system tracks status automatically.",
+  "tool_search": "Search for a tool that is not currently visible (web, browser, symbol lookup, images, novels, MCP). Discovered tools appear immediately in the tool list.",
+  "web_search": "Search the web for current or external information.",
+  "web_fetch": "Fetch a web page and convert it to readable text.",
+  "ask_user": "Ask the user a question when you are unsure or need a decision.",
+  "vision": "Analyse an image with a vision-capable model. Pass the uploaded image file name (image_name), or an absolute local path (image_path) such as a browser screenshot. If there is exactly one image attachment, you may call it with no arguments.",
+  "office_read": "Read the contents of an Office document (docx/xlsx/pptx/pdf). Use this instead of read_file for Office files, which would otherwise return zip binary data.",
+  "everything_search": "Instant filename search on Windows via the Everything engine.",
+  "find_symbol": "Locate the definition of a symbol in the workspace.",
+  "find_references": "Find references to a symbol across the workspace."
+}

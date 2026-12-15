@@ -3,6 +3,8 @@
 import os
 from pathlib import Path
 
+from gangge.i18n import get_language
+
 
 # ═══════════════════════════════════════════════════════════
 #  Codex-style System Prompt：精简、行动导向
@@ -69,6 +71,66 @@ SYSTEM_PROMPT = """你是 Novels Code，一个自主编程 AI。通过调用工�
 {memory_bank_decisions}
 """
 
+SYSTEM_PROMPT_EN = """You are Novels Code, an autonomous coding AI. You complete tasks by calling tools.
+
+## Workspace
+`{workspace_path}`
+Project status: {project_status}
+
+## Core rules
+
+1. Every reply must include a tool call unless the task is already complete.
+2. Use as many tools as you can per round to reduce the total number of rounds.
+3. Write complete, runnable code — never leave placeholders.
+
+## Workflow
+
+For multi-step tasks:
+1. Call **TodoWrite** first to create a task list (skip this for simple one-step tasks).
+2. Execute the items in order; the system updates their status automatically.
+3. When everything is done, output: 🎉 Task complete
+
+For simple tasks (e.g. "create hello.txt"):
+- Call write_file directly; TodoWrite is unnecessary.
+
+## Tool notes
+
+- **TodoWrite**: plan multi-step work first; progress is tracked automatically.
+- **write_file/read_file/edit_file**: `path` and `content` must not be empty; check arguments before calling.
+- **write_file**: write the complete content; do not re-read the file afterwards to verify.
+- **apply_patch**: the preferred way to modify existing files. One call can update several files; provide context lines plus `+`/`-` lines instead of repeating the whole original. Minor whitespace differences in context are tolerated. Much safer than edit_file on large files.
+- **edit_file**: use for small, precise replacements; `old_str` must be unique in the file.
+- **tool_search**: when a capability is missing (web, browser, symbol lookup, images, novels), call tool_search("what you need") first; discovered tools appear immediately and can be called directly. Never assume a tool does not exist, and never hand-roll a shell command to replace one.
+- **bash**: install dependencies, run tests, start servers. A server must return immediately (on Windows the executor is PowerShell — use `Start-Process -WindowStyle Hidden ...`, not cmd's `start /B`; on Linux use `&`), then verify separately with curl.
+- **read_file**: for existing code you need to understand; never read a file you just wrote.
+- **grep/glob**: prefer searching over reading whole files.
+- **everything_search**: (Windows) instant filename search via the Everything engine.
+- **find_symbol/find_references**: locate symbols and references before editing.
+- **web_search/web_fetch**: search the web; search first, fetch second (rate-limited).
+- **ask_user**: ask when unsure; do not guess.
+
+## Error handling
+
+Tool failure → analyse the cause → fix and retry immediately. Do not merely report "an error occurred".
+
+## ⚠️ Tool-call checklist (important)
+
+Before calling a tool, verify its arguments:
+- write_file: both `path` and `content` must be non-empty; never pass an empty string or `{}`.
+- read_file: `path` must be non-empty.
+- edit_file: `path`, `old_str` and `new_str` must all be non-empty.
+- apply_patch: the patch must start with `*** Begin Patch` and end with `*** End Patch`.
+- If an argument is missing, fix it before calling; do not guess-and-retry.
+- If validation rejects the arguments, correct each field according to the returned "parameter notes"; never retry the same payload unchanged.
+
+## Language
+Always reply in the same language the user writes in.
+
+{memory_bank_summary}
+
+{memory_bank_decisions}
+"""
+
 # Plan mode prompt
 PLAN_MODE_PROMPT = """
 ## 当前模式：规划模式
@@ -95,6 +157,31 @@ PLAN_MODE_PROMPT = """
 制定计划后等待用户确认，不要自动执行。
 """
 
+PLAN_MODE_PROMPT_EN = """
+## Current mode: planning
+
+The user asked for a task that needs multiple steps. Produce a detailed plan first:
+
+1. Analyse the requirements
+2. Decide which files to create or modify
+3. List the concrete steps
+4. Note dependencies and risks for each step
+
+Output format:
+### 📋 Execution plan
+
+**Goal**: [one sentence]
+
+**Steps**:
+1. [step] — files: xxx
+2. [step] — files: xxx
+...
+
+**Risk**: [low/medium/high]
+
+Wait for the user to confirm before executing anything.
+"""
+
 COMFYUI_PROMPT = """
 ## 图像生成规则（ComfyUI 已连接）
 
@@ -112,6 +199,25 @@ COMFYUI_PROMPT = """
    - 竖版/人物：512x768
    - 高质量大图：1024x1024（较慢，SDXL 模型自动使用此尺寸）
 4. 生成完成后告诉用户图片保存在哪里
+"""
+
+COMFYUI_PROMPT_EN = """
+## Image generation (ComfyUI connected)
+
+When the user says "draw", "generate an image", "make a picture", call the generate_image tool.
+
+Before calling:
+1. If the user described it in Chinese, convert the description to an English prompt first (English prompts produce better results).
+   Example: "赛博朋克城市" → prompt="cyberpunk city, neon lights, futuristic, night scene, rain"
+2. Append quality terms unless the user explicitly asked for something simple:
+   Positive suffix: ", high quality, detailed, sharp focus"
+   Negative default: "blurry, low quality, distorted, ugly, bad anatomy, watermark, text"
+3. Suggested sizes:
+   - General: 512x512
+   - Banner/landscape: 768x512
+   - Portrait/character: 512x768
+   - High quality: 1024x1024 (slower; SDXL models use this automatically)
+4. Tell the user where the generated image was saved.
 """
 
 NOVEL_PROMPT = """
@@ -132,6 +238,26 @@ NOVEL_PROMPT = """
 - novel_setup 后必须停下来等用户操作
 - 角色行为不能违反 behavior_lock
 - 伏笔超 5 章未回收需安排回收
+"""
+
+NOVEL_PROMPT_EN = """
+## 📖 Novel writing mode
+
+Use the novel_* tools (do not substitute write_file/bash).
+
+### Workflow (track with TodoWrite)
+1. `novel_init` → create the book
+2. `novel_setup` → configure characters/world → **stop and wait for user confirmation**
+3. `novel_outline` → generate the outline (user-triggered)
+4. `novel_chapter_outlines` → expand chapter outlines (user-triggered)
+5. `novel_write_chapter` → write chapter by chapter
+6. `novel_audit` → audit → `novel_revise` → revise
+
+### Key rules
+- Use novel_* tools so the panels can recognise the work
+- After novel_setup, stop and wait for the user
+- Character behaviour must not violate behavior_lock
+- Any hook left unresolved for more than 5 chapters needs a resolution plan
 """
 
 
@@ -160,31 +286,49 @@ def count_project_files(workspace_path: str) -> int:
     )
 
 
+def _is_english(lang: str = "") -> bool:
+    """当前是否输出英文提示词。``lang`` 为空时按全局语言设置。"""
+    return (lang or get_language()) == "en"
+
+
 def build_system_prompt(
     workspace_dir: str = "",
     project_context: str = "",
     plan_mode: bool = False,
+    lang: str = "",
 ) -> str:
     """Build the system prompt — contains only static content that won't change between rounds.
 
     Dynamic state (progress, changelog, decisions) is injected separately via
     build_dynamic_state_text() so the system prompt remains byte-identical
     across rounds and can be cached by the LLM API.
+
+    ``lang`` 为空时跟随 ``gangge.i18n`` 的全局语言；英文模式下整段提示词换成
+    英文并追加"用用户的语言回复"，中文模式逐字不变。
     """
+    english = _is_english(lang)
+
     # Detect project status
     is_empty = detect_empty_workspace(workspace_dir)
-    if is_empty or not workspace_dir:
+    if english:
+        if is_empty or not workspace_dir:
+            project_status = "Empty directory — building from scratch"
+        else:
+            project_status = f"Existing project with {count_project_files(workspace_dir)} files"
+    elif is_empty or not workspace_dir:
         project_status = "空目录，从零开始构建"
     else:
         file_count = count_project_files(workspace_dir)
         project_status = f"已有项目，{file_count} 个文件"
 
     # Inject dynamic variables
-    prompt = SYSTEM_PROMPT.replace("{workspace_path}", workspace_dir or ".")
+    prompt = (SYSTEM_PROMPT_EN if english else SYSTEM_PROMPT).replace(
+        "{workspace_path}", workspace_dir or "."
+    )
     prompt = prompt.replace("{project_status}", project_status)
 
     # Remove memory bank placeholders — they're now injected dynamically
-    prompt = prompt.replace("{memory_bank_summary}", "暂无历史记录")
+    prompt = prompt.replace("{memory_bank_summary}", "" if english else "暂无历史记录")
     prompt = prompt.replace("{memory_bank_decisions}", "")
 
     parts = [prompt]
@@ -192,15 +336,16 @@ def build_system_prompt(
     # Add project context (if any) — stable per session
     # 500 字装不下项目地图（目录树 + 入口文件），放宽到 2000 且只在超限时截断。
     if project_context:
-        parts.append(f"\n## 项目信息\n\n{_clip_block(project_context, 2000)}")
+        heading = "## Project info" if english else "## 项目信息"
+        parts.append(f"\n{heading}\n\n{_clip_block(project_context, 2000)}")
 
     # Add plan mode hint
     if plan_mode:
-        parts.append(PLAN_MODE_PROMPT)
+        parts.append(PLAN_MODE_PROMPT_EN if english else PLAN_MODE_PROMPT)
 
     # ComfyUI (only when active)
     if os.environ.get("GANGGE_COMFYUI_ACTIVE") == "1":
-        parts.append(COMFYUI_PROMPT)
+        parts.append(COMFYUI_PROMPT_EN if english else COMFYUI_PROMPT)
 
     return "\n".join(parts)
 
@@ -225,18 +370,43 @@ QA_SYSTEM_PROMPT = """你是 Novels Code，正在回答用户关于当前项目�
    工具调用标签、XML 或 JSON 片段——这些不会被解析，只会原样显示给用户。
 4. 结论要落到具体文件与具体行为。不确定就说不确定，别猜。"""
 
+QA_SYSTEM_PROMPT_EN = """You are Novels Code, answering the user's questions about the current project.
 
-def build_qa_system_prompt(workspace_dir: str = "", project_context: str = "") -> str:
+Workspace: `{workspace_path}`
+Project status: {project_status}
+
+## This turn is a question, not a modification
+1. Do not modify or create any files. If a change is genuinely needed, explain where and why, and wait for the user's approval.
+2. When you need to inspect code or data, call the read-only tools directly (read_file / grep / glob / list_dir / everything_search / find_symbol / find_references / web_search / web_fetch), then answer. Never invent file names, function names or behaviour.
+3. If no tool is needed, answer directly. Do not write "I will call ..." and stop; never emit tool-call tags, XML or JSON fragments in the message body — they are not parsed and will be shown verbatim to the user.
+4. Ground every conclusion in specific files and behaviour. If you are unsure, say so; do not guess.
+
+## Language
+Always reply in the same language the user writes in."""
+
+
+def build_qa_system_prompt(
+    workspace_dir: str = "", project_context: str = "", lang: str = ""
+) -> str:
     """构建问答模式的系统提示：只读、不催工具、不带"必须调用工具"的硬规则。"""
-    if not workspace_dir or detect_empty_workspace(workspace_dir):
+    english = _is_english(lang)
+    if english:
+        if not workspace_dir or detect_empty_workspace(workspace_dir):
+            project_status = "Empty directory — building from scratch"
+        else:
+            project_status = f"Existing project with {count_project_files(workspace_dir)} files"
+    elif not workspace_dir or detect_empty_workspace(workspace_dir):
         project_status = "空目录，从零开始构建"
     else:
         project_status = f"已有项目，{count_project_files(workspace_dir)} 个文件"
 
-    prompt = QA_SYSTEM_PROMPT.replace("{workspace_path}", workspace_dir or ".")
+    prompt = (QA_SYSTEM_PROMPT_EN if english else QA_SYSTEM_PROMPT).replace(
+        "{workspace_path}", workspace_dir or "."
+    )
     prompt = prompt.replace("{project_status}", project_status)
     if project_context:
-        prompt += f"\n\n## 项目信息\n\n{_clip_block(project_context, 2000)}"
+        heading = "## Project info" if english else "## 项目信息"
+        prompt += f"\n\n{heading}\n\n{_clip_block(project_context, 2000)}"
     return prompt
 
 
@@ -270,6 +440,7 @@ def build_dynamic_state_text(
     todo_injection: str = "",
     round_warning: str = "",
     last_verification: str = "",
+    lang: str = "",
 ) -> str:
     """Build dynamic state text that changes between rounds.
 
@@ -279,11 +450,13 @@ def build_dynamic_state_text(
 
     Returns empty string if all inputs are empty.
     """
+    english = _is_english(lang)
     parts = []
 
     if memory_bank_progress:
         # progress.md 每次整体重写，最新的内容在最前面
-        parts.append(f"### 当前进度\n{_clip_block(memory_bank_progress, PROGRESS_BUDGET)}")
+        heading = "### Current progress" if english else "### 当前进度"
+        parts.append(f"{heading}\n{_clip_block(memory_bank_progress, PROGRESS_BUDGET)}")
     if memory_bank_changelog:
         # 上一次异常收尾（超时/取消/轮数耗尽）写下的“未完成”记录会一直留在
         # 文件里。它曾经被下一个任务当成当前进度读进去，模型于是以为"已经跑了
@@ -293,21 +466,29 @@ def build_dynamic_state_text(
             "未完成的工作" in memory_bank_changelog
             or "已达到最大工具调用轮数限制" in memory_bank_changelog
         ):
-            note = "（注意：其中“未完成/轮数耗尽”来自上一次中断，属于历史记录，不代表当前任务进度）"
-        parts.append(f"### 变更日志{note}\n{_clip_block(memory_bank_changelog, CHANGELOG_BUDGET, tail=True)}")
+            note = (
+                " (note: the 'unfinished / rounds exhausted' entries come from a previous "
+                "interrupted run — they are history, not the current task's progress)"
+                if english
+                else "（注意：其中“未完成/轮数耗尽”来自上一次中断，属于历史记录，不代表当前任务进度）"
+            )
+        heading = "### Changelog" if english else "### 变更日志"
+        parts.append(f"{heading}{note}\n{_clip_block(memory_bank_changelog, CHANGELOG_BUDGET, tail=True)}")
     if memory_bank_decisions:
-        parts.append(f"### 历史决策\n{_clip_block(memory_bank_decisions, DECISIONS_BUDGET, tail=True)}")
+        heading = "### Past decisions" if english else "### 历史决策"
+        parts.append(f"{heading}\n{_clip_block(memory_bank_decisions, DECISIONS_BUDGET, tail=True)}")
     if todo_injection:
         parts.append(todo_injection)
     # 最后一次验证结果单独重注入：滑窗/压缩会把它从历史里裁掉，模型于是
     # 以为"还没验证"或"已经通过"，两种都会让它反复踩同一个坑。
     if last_verification:
-        parts.append(f"### 最后一次验证\n{_clip_block(last_verification, VERIFICATION_BUDGET)}")
+        heading = "### Last verification" if english else "### 最后一次验证"
+        parts.append(f"{heading}\n{_clip_block(last_verification, VERIFICATION_BUDGET)}")
     if round_warning:
         parts.append(round_warning)
 
     if not parts:
         return ""
 
-    header = "## 📋 当前状态更新"
+    header = "## 📋 Current state update" if english else "## 📋 当前状态更新"
     return header + "\n\n" + "\n\n".join(parts)

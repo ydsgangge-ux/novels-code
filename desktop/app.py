@@ -121,7 +121,7 @@ from gangge.layer5_llm.base import (
 )
 from gangge.layer5_llm.registry import create_llm
 from gangge.layer4_permission.guard import PermissionDecision, PermissionGuard, PermissionRequest
-from gangge.i18n import get_language, set_language, t as _t
+from gangge.i18n import get_language, set_language, t as _t, tr_ui
 from gangge.layer4_tools.qoder_cli.config import (
     MODELS as QODER_MODELS,
     PERMISSIONS as QODER_PERMISSIONS,
@@ -307,7 +307,7 @@ class PlanConfirmDialog(QDialog):
             self._edit_btn.setText(_t("btn_save_edit"))
         else:
             self._plan_view.setReadOnly(True)
-            self._edit_btn.setText("✏️ 编辑计划")
+            self._edit_btn.setText(tr_ui("✏️ 编辑计划"))
 
     def approve(self):
         self.approved = True
@@ -351,7 +351,7 @@ class DiffViewer(QWidget):
         self._action_bar.addWidget(self._stats_label)
         self._action_bar.addStretch()
 
-        self._rollback_btn = QPushButton("↩️ 回滚此变更")
+        self._rollback_btn = QPushButton(tr_ui("↩️ 回滚此变更"))
         self._rollback_btn.setStyleSheet(
             "QPushButton{background:#da3633;border:1px solid #f85149;border-radius:4px;"
             "color:#fff;font-size:11px;padding:3px 10px;font-weight:bold;}"
@@ -361,7 +361,7 @@ class DiffViewer(QWidget):
         self._rollback_btn.setVisible(False)
         self._action_bar.addWidget(self._rollback_btn)
 
-        self._copy_btn = QPushButton("📋 复制")
+        self._copy_btn = QPushButton(tr_ui("📋 复制"))
         self._copy_btn.setStyleSheet(
             "QPushButton{background:#21262d;border:1px solid #30363d;border-radius:4px;"
             "color:#8b949e;font-size:11px;padding:3px 8px;}"
@@ -387,7 +387,7 @@ class DiffViewer(QWidget):
 
         added = sum(1 for l in diff_text.splitlines() if l.startswith("+") and not l.startswith("+++"))
         removed = sum(1 for l in diff_text.splitlines() if l.startswith("-") and not l.startswith("---"))
-        self._stats_label.setText(f"+{added} / -{removed} 行变更")
+        self._stats_label.setText(tr_ui("+{added} / -{removed} 行变更", added=added, removed=removed))
         self._rollback_btn.setVisible(True)
         self._copy_btn.setVisible(True)
 
@@ -457,7 +457,7 @@ class NovelDirectWorker(QThread):
             self.finished.emit({"error": f"工具 {self._tool_name} 未找到"})
             return
 
-        self.progress.emit(f"🔧 执行 {self._tool_name}...\n")
+        self.progress.emit(tr_ui('🔧 执行 {value}...\n', value=self._tool_name))
 
         try:
             result = await tool.execute(**self._args)
@@ -613,46 +613,46 @@ class GanggeWorker(QThread):
     async def _run_async(self):
         # ── Build project context in worker thread (not blocking UI) ──
         if self._auto_inject:
-            self.text_block.emit("⏳ 正在加载项目上下文...\n", "system")
+            self.text_block.emit(tr_ui('⏳ 正在加载项目上下文...\n'), "system")
             project_context = scan_project_context(self.workspace)
             if project_context:
-                self.text_block.emit("📁 已自动注入项目上下文\n", "system")
+                self.text_block.emit(tr_ui('📁 已自动注入项目上下文\n'), "system")
             self.project_context = project_context
 
             project_map = build_project_map(self.workspace)
             if project_map:
-                self.text_block.emit("🗺️ 已生成项目文件索引\n", "system")
+                self.text_block.emit(tr_ui('🗺️ 已生成项目文件索引\n'), "system")
             self.project_map = project_map
 
             file_registry = build_initial_file_registry(self.workspace)
             if file_registry:
-                self.text_block.emit(f"📋 已注册 {len(file_registry)} 个现有文件\n", "system")
+                self.text_block.emit(tr_ui('📋 已注册 {n} 个现有文件\n', n=len(file_registry)), "system")
             self.file_registry = file_registry
 
             rules_path = Path(self.workspace) / ".ganggerules"
             if rules_path.exists():
                 try:
                     self.ganggerules = rules_path.read_text(encoding="utf-8", errors="replace")[:3000]
-                    self.text_block.emit("📜 已加载 .ganggerules 项目规则\n", "system")
+                    self.text_block.emit(tr_ui('📜 已加载 .ganggerules 项目规则\n'), "system")
                 except Exception:
                     pass
 
             memory_bank_progress, memory_bank_changelog = read_memory_bank(self.workspace)
             if memory_bank_progress or memory_bank_changelog:
-                self.text_block.emit("📚 已加载 Memory Bank (进度+变更日志)\n", "system")
+                self.text_block.emit(tr_ui('📚 已加载 Memory Bank (进度+变更日志)\n'), "system")
             self.memory_bank_progress = memory_bank_progress
             self.memory_bank_changelog = memory_bank_changelog
 
             git_state = detect_git_state(self.workspace)
             if git_state:
                 self.project_context += "\n\n## Git 状态\n" + git_state
-                self.text_block.emit("🔀 已注入 Git 状态\n", "system")
+                self.text_block.emit(tr_ui('🔀 已注入 Git 状态\n'), "system")
 
-            self.text_block.emit("✅ 项目上下文加载完成\n", "system")
+            self.text_block.emit(tr_ui('✅ 项目上下文加载完成\n'), "system")
 
         # ── TIMING: 开始计时设置阶段 ──
         _t0 = time.monotonic()
-        self.text_block.emit("⏱ 正在初始化 (工具注册/代码索引/系统提示)...\n", "system")
+        self.text_block.emit(tr_ui('⏱ 正在初始化 (工具注册/代码索引/系统提示)...\n'), "system")
 
         async def ask_callback(req: PermissionRequest) -> PermissionDecision:
             # The policy already decided this action needs a human. The only
@@ -671,7 +671,7 @@ class GanggeWorker(QThread):
                 None, lambda: self._permission_event.wait(600)
             )
             if not answered:
-                self.text_block.emit("⏱ 权限确认超时，已拒绝该操作\n", "system")
+                self.text_block.emit(tr_ui('⏱ 权限确认超时，已拒绝该操作\n'), "system")
                 return PermissionDecision.DENY
             return self._permission_result
 
@@ -693,7 +693,7 @@ class GanggeWorker(QThread):
             await loop.run_in_executor(None, self._ask_user_event.wait)
             return self._ask_user_answer
 
-        self.text_block.emit("⏱ 正在注册工具 (导入模块)...\n", "system")
+        self.text_block.emit(tr_ui('⏱ 正在注册工具 (导入模块)...\n'), "system")
         registry = create_tool_registry(
             workspace=self.workspace,
             ask_user_callback=_ask_user_callback,
@@ -706,7 +706,7 @@ class GanggeWorker(QThread):
         _t1 = time.monotonic()
         _cost = _t1 - _t0
         logging.getLogger("gangge").info("[Timing] create_tool_registry 耗时: %.1fs", _cost)
-        self.text_block.emit(f"⏱ 工具注册完成: {_cost:.1f}s\n", "system")
+        self.text_block.emit(tr_ui('⏱ 工具注册完成: {cost:.1f}s\n', cost=_cost), "system")
 
         # ── 弱模型护栏 ──
         # 参数修复 / 结果裁剪 / 重复调用熔断。GUI 不 boot profile，只挂流水线。
@@ -760,7 +760,7 @@ class GanggeWorker(QThread):
         )
 
         if self.workspace:
-            self.text_block.emit("⏱ 正在构建代码索引...\n", "system")
+            self.text_block.emit(tr_ui('⏱ 正在构建代码索引...\n'), "system")
             try:
                 from gangge.layer4_tools.repo_index import (
                     get_or_build_index, build_dependency_graph,
@@ -771,7 +771,7 @@ class GanggeWorker(QThread):
                 _t3 = time.monotonic()
                 _cost = _t3 - _t2
                 logging.getLogger("gangge").info("[Timing] get_or_build_index 耗时: %.1fs", _cost)
-                self.text_block.emit(f"⏱ 代码索引完成: {_cost:.1f}s (文件数: {len(index.get('files',{}))})\n", "system")
+                self.text_block.emit(tr_ui('⏱ 代码索引完成: {cost:.1f}s (文件数: {n})\n', cost=_cost, n=len(index.get('files',{}))), "system")
                 config.symbol_table = format_symbol_table(index)
                 dep_graph = build_dependency_graph(index, self.workspace)
                 if dep_graph:
@@ -854,17 +854,17 @@ class GanggeWorker(QThread):
             # Office 叫它用 office_read（用 read_file 只会读到 zip 二进制）。
             enhanced_task = full_task + _att.describe(self._attachments)
             messages.append(Message(role=Role.USER, content=enhanced_task))
-            self.text_block.emit(f"\n📋 任务: {full_task}\n📎 附件: {att_names}\n", "user")
+            self.text_block.emit(tr_ui('\n📋 任务: {task}\n📎 附件: {att}\n', task=full_task, att=att_names), "user")
         else:
             messages.append(Message(role=Role.USER, content=full_task))
-            self.text_block.emit(f"\n📋 任务: {full_task}\n", "user")
+            self.text_block.emit(tr_ui('\n📋 任务: {task}\n', task=full_task), "user")
         # ── TIMING: 总设置耗时 ──
         _t4 = time.monotonic()
         _cost = _t4 - _t0
-        self.text_block.emit(f"⏱ 初始化总耗时: {_cost:.1f}s\n", "system")
+        self.text_block.emit(tr_ui('⏱ 初始化总耗时: {cost:.1f}s\n', cost=_cost), "system")
         logging.getLogger("gangge").info("[Timing] 初始化总耗时: %.1fs", _cost)
         if self.batch_total > 1:
-            self.text_block.emit(f"📌 批处理进度: {self.batch_index + 1}/{self.batch_total}\n", "system")
+            self.text_block.emit(tr_ui('📌 批处理进度: {i}/{n}\n', i=self.batch_index + 1, n=self.batch_total), "system")
         self.text_block.emit(_t("execution_workspace", path=self.workspace), "system")
         self.text_block.emit("─" * 60 + "\n", "system")
 
@@ -1004,7 +1004,7 @@ class FileBrowserWidget(QWidget):
         layout.setSpacing(4)
         # 顶部：标题 + 打开目录 / 刷新按钮
         header = QHBoxLayout()
-        title = QLabel("项目文件")
+        title = QLabel(tr_ui("项目文件"))
         title.setStyleSheet("color:#8b949e;font-size:12px;font-weight:600;")
         _hdr_btn_style = (
             "QPushButton{background:#21262d;color:#c9d1d9;border:1px solid #30363d;"
@@ -1013,12 +1013,12 @@ class FileBrowserWidget(QWidget):
         )
         self._btn_open_dir = QPushButton("🗂️")
         self._btn_open_dir.setFixedSize(28, 24)
-        self._btn_open_dir.setToolTip("在资源管理器中打开当前目录")
+        self._btn_open_dir.setToolTip(tr_ui("在资源管理器中打开当前目录"))
         self._btn_open_dir.setStyleSheet(_hdr_btn_style)
         self._btn_open_dir.clicked.connect(
             lambda: self.reveal_in_explorer(self._root_path) if self._root_path else None
         )
-        self._btn_refresh = QPushButton("🔄 刷新")
+        self._btn_refresh = QPushButton(tr_ui("🔄 刷新"))
         self._btn_refresh.setFixedSize(64, 24)
         self._btn_refresh.setStyleSheet(_hdr_btn_style)
         self._btn_refresh.clicked.connect(self.refresh)
@@ -1097,7 +1097,7 @@ class FileBrowserWidget(QWidget):
             # 隐藏项（以 . 开头，如 .git / .venv）照常列出，仅用灰字区分
             if entry.name.startswith("."):
                 child.setForeground(0, QColor("#8b949e"))
-                child.setToolTip(0, f"{entry}\n（隐藏项）")
+                child.setToolTip(0, tr_ui('{entry}\n（隐藏项）', entry=entry))
             else:
                 child.setToolTip(0, str(entry))
             if is_dir:
@@ -1251,7 +1251,7 @@ class NovelSidebarPanel(QWidget):
         lay.setContentsMargins(4, 4, 4, 4)
         lay.setSpacing(4)
 
-        header = QLabel("我的小说")
+        header = QLabel(tr_ui("我的小说"))
         header.setStyleSheet("color:#f0f6fc;font-size:14px;font-weight:bold;padding:6px 0;")
         lay.addWidget(header)
 
@@ -1261,13 +1261,13 @@ class NovelSidebarPanel(QWidget):
         lay.addWidget(self._book_list)
 
         btn_row = QHBoxLayout()
-        self._btn_new = QPushButton("+ 新建")
-        self._btn_new.setToolTip("创建一本新小说")
+        self._btn_new = QPushButton(tr_ui("+ 新建"))
+        self._btn_new.setToolTip(tr_ui("创建一本新小说"))
         self._btn_new.clicked.connect(lambda: self._emit_action("new"))
         btn_row.addWidget(self._btn_new)
-        self._btn_refresh = QPushButton("刷新")
+        self._btn_refresh = QPushButton(tr_ui("刷新"))
         self._btn_refresh.setFixedSize(40, 24)
-        self._btn_refresh.setToolTip("刷新列表")
+        self._btn_refresh.setToolTip(tr_ui("刷新列表"))
         self._btn_refresh.clicked.connect(self.refresh_books)
         btn_row.addWidget(self._btn_refresh)
         btn_row.addStretch()
@@ -1278,11 +1278,11 @@ class NovelSidebarPanel(QWidget):
         sep.setStyleSheet("color:#21262d;")
         lay.addWidget(sep)
 
-        workflow_label = QLabel("创作流程")
+        workflow_label = QLabel(tr_ui("创作流程"))
         workflow_label.setStyleSheet("color:#8b949e;font-size:11px;font-weight:bold;")
         lay.addWidget(workflow_label)
 
-        self._btn_outline = QPushButton("1. 生成大纲")
+        self._btn_outline = QPushButton(tr_ui("1. 生成大纲"))
         self._btn_outline.setStyleSheet(
             "QPushButton{background:#1f3a1f;border:1px solid #238636;color:#3fb950;}"
             "QPushButton:hover{background:#238636;color:#fff;}"
@@ -1290,11 +1290,11 @@ class NovelSidebarPanel(QWidget):
         self._btn_outline.clicked.connect(lambda: self._emit_action("outline"))
         lay.addWidget(self._btn_outline)
 
-        self._btn_ch_outline = QPushButton("2. 展开章纲")
+        self._btn_ch_outline = QPushButton(tr_ui("2. 展开章纲"))
         self._btn_ch_outline.clicked.connect(lambda: self._emit_action("generate_chapter_outlines"))
         lay.addWidget(self._btn_ch_outline)
 
-        self._btn_write = QPushButton("3. 写下一章")
+        self._btn_write = QPushButton(tr_ui("3. 写下一章"))
         self._btn_write.setStyleSheet(
             "QPushButton{background:#1f3a1f;border:1px solid #238636;color:#3fb950;}"
             "QPushButton:hover{background:#238636;color:#fff;}"
@@ -1307,24 +1307,24 @@ class NovelSidebarPanel(QWidget):
         sep2.setStyleSheet("color:#21262d;")
         lay.addWidget(sep2)
 
-        tools_label = QLabel("工具箱")
+        tools_label = QLabel(tr_ui("工具箱"))
         tools_label.setStyleSheet("color:#8b949e;font-size:11px;font-weight:bold;")
         lay.addWidget(tools_label)
 
-        self._btn_audit = QPushButton("审计最新章")
+        self._btn_audit = QPushButton(tr_ui("审计最新章"))
         self._btn_audit.clicked.connect(lambda: self._emit_action("audit_latest"))
         lay.addWidget(self._btn_audit)
 
-        self._btn_export = QPushButton("导出全书")
+        self._btn_export = QPushButton(tr_ui("导出全书"))
         self._btn_export.clicked.connect(lambda: self._emit_action("export"))
         lay.addWidget(self._btn_export)
 
-        self._btn_status = QPushButton("查看状态")
+        self._btn_status = QPushButton(tr_ui("查看状态"))
         self._btn_status.clicked.connect(lambda: self._emit_action("status"))
         lay.addWidget(self._btn_status)
 
-        self._btn_load = QPushButton("📂 载入小说")
-        self._btn_load.setToolTip("从其他文件夹加载已有小说")
+        self._btn_load = QPushButton(tr_ui("📂 载入小说"))
+        self._btn_load.setToolTip(tr_ui("从其他文件夹加载已有小说"))
         self._btn_load.clicked.connect(lambda: self._emit_action("load"))
         lay.addWidget(self._btn_load)
 
@@ -1602,7 +1602,7 @@ class NovelRightPanel(QWidget):
         lay.setContentsMargins(4, 4, 4, 4)
         lay.setSpacing(0)
 
-        self._header = QLabel("选择一本书开始创作")
+        self._header = QLabel(tr_ui("选择一本书开始创作"))
         self._header.setStyleSheet(
             "color:#f0f6fc;font-size:14px;font-weight:bold;padding:6px 4px;"
             "background:#161b22;border-bottom:1px solid #30363d;"
@@ -1618,15 +1618,15 @@ class NovelRightPanel(QWidget):
             "QTabBar::tab:selected{color:#f0f6fc;border-bottom:2px solid #f78166;}"
         )
 
-        self._tabs.addTab(self._create_dashboard_tab(), "仪表盘")
-        self._tabs.addTab(self._create_characters_tab(), "角色")
-        self._tabs.addTab(self._create_arcs_tab(), "篇章")
-        self._tabs.addTab(self._create_outline_tab(), "大纲")
-        self._tabs.addTab(self._create_chapters_tab(), "章节")
-        self._tabs.addTab(self._create_world_tab(), "世界观")
-        self._tabs.addTab(self._create_tracking_tab(), "追踪")
-        self._tabs.addTab(self._create_graph_tab(), "图谱")
-        self._tabs.addTab(self._create_wordbank_tab(), "词库")
+        self._tabs.addTab(self._create_dashboard_tab(), tr_ui("仪表盘"))
+        self._tabs.addTab(self._create_characters_tab(), tr_ui("角色"))
+        self._tabs.addTab(self._create_arcs_tab(), tr_ui("篇章"))
+        self._tabs.addTab(self._create_outline_tab(), tr_ui("大纲"))
+        self._tabs.addTab(self._create_chapters_tab(), tr_ui("章节"))
+        self._tabs.addTab(self._create_world_tab(), tr_ui("世界观"))
+        self._tabs.addTab(self._create_tracking_tab(), tr_ui("追踪"))
+        self._tabs.addTab(self._create_graph_tab(), tr_ui("图谱"))
+        self._tabs.addTab(self._create_wordbank_tab(), tr_ui("词库"))
 
         lay.addWidget(self._tabs)
         self._workspace = ""
@@ -1638,7 +1638,7 @@ class NovelRightPanel(QWidget):
         lay.setContentsMargins(6, 6, 6, 6)
         lay.setSpacing(8)
 
-        stats_group = QGroupBox("写作统计")
+        stats_group = QGroupBox(tr_ui("写作统计"))
         stats_lay = QGridLayout(stats_group)
         stats_lay.setSpacing(6)
 
@@ -1646,11 +1646,11 @@ class NovelRightPanel(QWidget):
         self._stat_title.setStyleSheet("color:#f0f6fc;font-size:16px;font-weight:bold;")
         stats_lay.addWidget(self._stat_title, 0, 0, 1, 3)
 
-        self._stat_genre = QLabel("题材: --")
+        self._stat_genre = QLabel(tr_ui("题材: --"))
         stats_lay.addWidget(self._stat_genre, 1, 0)
-        self._stat_chapters = QLabel("进度: --")
+        self._stat_chapters = QLabel(tr_ui("进度: --"))
         stats_lay.addWidget(self._stat_chapters, 1, 1)
-        self._stat_words = QLabel("总字数: --")
+        self._stat_words = QLabel(tr_ui("总字数: --"))
         stats_lay.addWidget(self._stat_words, 1, 2)
 
         self._progress_bar = QProgressBar()
@@ -1659,73 +1659,73 @@ class NovelRightPanel(QWidget):
         self._progress_bar.setFormat("%v%")
         stats_lay.addWidget(self._progress_bar, 2, 0, 1, 3)
 
-        self._stat_hooks = QLabel("伏笔: --")
+        self._stat_hooks = QLabel(tr_ui("伏笔: --"))
         stats_lay.addWidget(self._stat_hooks, 3, 0)
-        self._stat_causal = QLabel("因果链: --")
+        self._stat_causal = QLabel(tr_ui("因果链: --"))
         stats_lay.addWidget(self._stat_causal, 3, 1)
-        self._stat_threads = QLabel("线程: --")
+        self._stat_threads = QLabel(tr_ui("线程: --"))
         stats_lay.addWidget(self._stat_threads, 3, 2)
 
         lay.addWidget(stats_group)
 
-        action_group = QGroupBox("快捷操作")
+        action_group = QGroupBox(tr_ui("快捷操作"))
         action_lay = QVBoxLayout(action_group)
         action_lay.setSpacing(4)
 
         row1 = QHBoxLayout()
-        btn = QPushButton("生成大纲")
+        btn = QPushButton(tr_ui("生成大纲"))
         btn.setStyleSheet("QPushButton{background:#238636;color:#fff;font-weight:bold;}"
                           "QPushButton:hover{background:#2ea043;}")
         btn.clicked.connect(lambda: self._emit_action("generate_outline"))
         row1.addWidget(btn)
-        btn = QPushButton("展开章纲")
+        btn = QPushButton(tr_ui("展开章纲"))
         btn.clicked.connect(lambda: self._emit_action("generate_chapter_outlines"))
         row1.addWidget(btn)
-        btn_arc = QPushButton("📖 新篇章")
-        btn_arc.setToolTip("为当前事件追加一个新的篇章（独立3幕结构）")
+        btn_arc = QPushButton(tr_ui("📖 新篇章"))
+        btn_arc.setToolTip(tr_ui('为当前事件追加一个新的篇章（独立3幕结构）'))
         btn_arc.clicked.connect(lambda: self._emit_action("new_arc"))
         row1.addWidget(btn_arc)
         action_lay.addLayout(row1)
 
         row2 = QHBoxLayout()
-        btn = QPushButton("写下一章")
+        btn = QPushButton(tr_ui("写下一章"))
         btn.setStyleSheet("QPushButton{background:#238636;color:#fff;font-weight:bold;}"
                           "QPushButton:hover{background:#2ea043;}")
         btn.clicked.connect(lambda: self._emit_action("write_next_chapter"))
         row2.addWidget(btn)
-        btn = QPushButton("审计")
+        btn = QPushButton(tr_ui("审计"))
         btn.clicked.connect(lambda: self._emit_action("audit_selected"))
         row2.addWidget(btn)
         action_lay.addLayout(row2)
 
         row3 = QHBoxLayout()
-        btn = QPushButton("导出全书")
+        btn = QPushButton(tr_ui("导出全书"))
         btn.clicked.connect(lambda: self._emit_action("export"))
         row3.addWidget(btn)
-        btn = QPushButton("查看完整状态")
+        btn = QPushButton(tr_ui("查看完整状态"))
         btn.clicked.connect(lambda: self._emit_action("status"))
         row3.addWidget(btn)
         action_lay.addLayout(row3)
 
         row4 = QHBoxLayout()
-        self._fast_mode_cb = QCheckBox("快速写作模式")
+        self._fast_mode_cb = QCheckBox(tr_ui("快速写作模式"))
         self._fast_mode_cb.setChecked(False)
-        self._fast_mode_cb.setToolTip("跳过建筑师规划和审计修订闭环，速度提升约50%\n关闭后使用完整五层管线")
+        self._fast_mode_cb.setToolTip(tr_ui("跳过建筑师规划和审计修订闭环，速度提升约50%\n关闭后使用完整五层管线"))
         self._fast_mode_cb.setStyleSheet("QCheckBox{color:#58a6ff;font-size:11px;}")
         row4.addWidget(self._fast_mode_cb)
         action_lay.addLayout(row4)
 
         row5 = QHBoxLayout()
-        btn = QPushButton("导入参考小说")
+        btn = QPushButton(tr_ui("导入参考小说"))
         btn.setStyleSheet("QPushButton{background:#8957e5;color:#fff;font-weight:bold;}"
                           "QPushButton:hover{background:#a371f7;}")
-        btn.setToolTip("导入一本 TXT 小说，自动分析文风，用于仿写")
+        btn.setToolTip(tr_ui('导入一本 TXT 小说，自动分析文风，用于仿写'))
         btn.clicked.connect(lambda: self._emit_action("import_reference"))
         row5.addWidget(btn)
-        btn = QPushButton("仿写下一章")
+        btn = QPushButton(tr_ui("仿写下一章"))
         btn.setStyleSheet("QPushButton{background:#8957e5;color:#fff;font-weight:bold;}"
                           "QPushButton:hover{background:#a371f7;}")
-        btn.setToolTip("基于参考小说的文风仿写新章节")
+        btn.setToolTip(tr_ui('基于参考小说的文风仿写新章节'))
         btn.clicked.connect(lambda: self._emit_action("imitate_write_next"))
         row5.addWidget(btn)
         action_lay.addLayout(row5)
@@ -1776,13 +1776,13 @@ class NovelRightPanel(QWidget):
         lay.addWidget(self._char_detail)
 
         btn_row = QHBoxLayout()
-        btn = QPushButton("刷新")
+        btn = QPushButton(tr_ui("刷新"))
         btn.clicked.connect(self._refresh_characters)
         btn_row.addWidget(btn)
-        btn = QPushButton("添加角色")
+        btn = QPushButton(tr_ui("添加角色"))
         btn.clicked.connect(lambda: self._emit_action("add_character"))
         btn_row.addWidget(btn)
-        btn_edit = QPushButton("编辑选中")
+        btn_edit = QPushButton(tr_ui("编辑选中"))
         btn_edit.setStyleSheet(
             "QPushButton{background:#1f6feb;border:none;border-radius:4px;"
             "color:#fff;padding:4px 12px;font-size:11px;}"
@@ -1790,7 +1790,7 @@ class NovelRightPanel(QWidget):
         )
         btn_edit.clicked.connect(self._edit_selected_character)
         btn_row.addWidget(btn_edit)
-        btn_del = QPushButton("删除选中")
+        btn_del = QPushButton(tr_ui("删除选中"))
         btn_del.setStyleSheet(
             "QPushButton{background:#da3633;border:none;border-radius:4px;"
             "color:#fff;padding:4px 12px;font-size:11px;}"
@@ -1812,11 +1812,11 @@ class NovelRightPanel(QWidget):
         lay.setSpacing(6)
 
         filter_row = QHBoxLayout()
-        filter_label = QLabel("篇章筛选：")
+        filter_label = QLabel(tr_ui("篇章筛选："))
         filter_label.setStyleSheet("color:#8b949e;font-size:11px;")
         filter_row.addWidget(filter_label)
         self._outline_arc_filter = QComboBox()
-        self._outline_arc_filter.addItem("全部篇章", "")
+        self._outline_arc_filter.addItem(tr_ui("全部篇章"), "")
         self._outline_arc_filter.setStyleSheet(
             "QComboBox{background:#0d1117;border:1px solid #30363d;border-radius:4px;"
             "color:#c9d1d9;padding:4px 8px;min-width:120px;}"
@@ -1828,7 +1828,7 @@ class NovelRightPanel(QWidget):
         filter_row.addStretch()
         lay.addLayout(filter_row)
 
-        self._outline_info = QLabel("尚未生成大纲")
+        self._outline_info = QLabel(tr_ui("尚未生成大纲"))
         self._outline_info.setStyleSheet("color:#8b949e;font-size:11px;padding:4px;")
         lay.addWidget(self._outline_info)
 
@@ -1843,15 +1843,15 @@ class NovelRightPanel(QWidget):
         lay.addWidget(self._outline_tree)
 
         btn_row = QHBoxLayout()
-        btn = QPushButton("生成大纲")
+        btn = QPushButton(tr_ui("生成大纲"))
         btn.setStyleSheet("QPushButton{background:#238636;color:#fff;font-weight:bold;}"
                           "QPushButton:hover{background:#2ea043;}")
         btn.clicked.connect(lambda: self._emit_action("generate_outline"))
         btn_row.addWidget(btn)
-        btn = QPushButton("展开章纲")
+        btn = QPushButton(tr_ui("展开章纲"))
         btn.clicked.connect(lambda: self._emit_action("generate_chapter_outlines"))
         btn_row.addWidget(btn)
-        btn_edit = QPushButton("编辑选中")
+        btn_edit = QPushButton(tr_ui("编辑选中"))
         btn_edit.setStyleSheet(
             "QPushButton{background:#1f6feb;border:none;border-radius:4px;"
             "color:#fff;padding:4px 12px;font-size:11px;}"
@@ -1859,7 +1859,7 @@ class NovelRightPanel(QWidget):
         )
         btn_edit.clicked.connect(self._edit_selected_outline)
         btn_row.addWidget(btn_edit)
-        btn = QPushButton("刷新")
+        btn = QPushButton(tr_ui("刷新"))
         btn.clicked.connect(self._refresh_outline)
         btn_row.addWidget(btn)
         btn_row.addStretch()
@@ -1902,12 +1902,12 @@ class NovelRightPanel(QWidget):
         lay.addWidget(self._arc_detail)
 
         btn_row = QHBoxLayout()
-        btn_add = QPushButton("添加篇章")
+        btn_add = QPushButton(tr_ui("添加篇章"))
         btn_add.setStyleSheet("QPushButton{background:#238636;color:#fff;font-weight:bold;}"
                               "QPushButton:hover{background:#2ea043;}")
         btn_add.clicked.connect(self._add_arc_dialog)
         btn_row.addWidget(btn_add)
-        btn_edit = QPushButton("编辑篇章")
+        btn_edit = QPushButton(tr_ui("编辑篇章"))
         btn_edit.setStyleSheet(
             "QPushButton{background:#1f6feb;border:none;border-radius:4px;"
             "color:#fff;padding:4px 12px;font-size:11px;}"
@@ -1915,7 +1915,7 @@ class NovelRightPanel(QWidget):
         )
         btn_edit.clicked.connect(self._edit_selected_arc)
         btn_row.addWidget(btn_edit)
-        btn_del = QPushButton("删除篇章")
+        btn_del = QPushButton(tr_ui("删除篇章"))
         btn_del.setStyleSheet(
             "QPushButton{background:#da3633;border:none;border-radius:4px;"
             "color:#fff;padding:4px 12px;font-size:11px;}"
@@ -1926,25 +1926,25 @@ class NovelRightPanel(QWidget):
 
         btn_row.addStretch()
 
-        btn_gen_outline = QPushButton("生成大纲")
+        btn_gen_outline = QPushButton(tr_ui("生成大纲"))
         btn_gen_outline.setStyleSheet(
             "QPushButton{background:#da8b1a;border:none;border-radius:4px;"
             "color:#fff;padding:4px 12px;font-weight:bold;font-size:11px;}"
             "QPushButton:hover{background:#e6a030;}"
         )
-        btn_gen_outline.setToolTip("为选中的篇章生成3幕结构大纲")
+        btn_gen_outline.setToolTip(tr_ui('为选中的篇章生成3幕结构大纲'))
         btn_gen_outline.clicked.connect(self._generate_arc_outline)
         btn_row.addWidget(btn_gen_outline)
-        btn_expand = QPushButton("展开章纲")
+        btn_expand = QPushButton(tr_ui("展开章纲"))
         btn_expand.setStyleSheet(
             "QPushButton{background:#8957e5;border:none;border-radius:4px;"
             "color:#fff;padding:4px 12px;font-size:11px;}"
             "QPushButton:hover{background:#a371f7;}"
         )
-        btn_expand.setToolTip("为选中的篇章展开章节大纲（消耗较多Token）")
+        btn_expand.setToolTip(tr_ui('为选中的篇章展开章节大纲（消耗较多Token）'))
         btn_expand.clicked.connect(self._expand_arc_chapter_outlines)
         btn_row.addWidget(btn_expand)
-        btn = QPushButton("刷新")
+        btn = QPushButton(tr_ui("刷新"))
         btn.clicked.connect(self._refresh_arcs)
         btn_row.addWidget(btn)
         lay.addLayout(btn_row)
@@ -1981,12 +1981,12 @@ class NovelRightPanel(QWidget):
         lay.addWidget(self._chapter_preview)
 
         btn_row = QHBoxLayout()
-        self._btn_write_next = QPushButton("写下一章")
+        self._btn_write_next = QPushButton(tr_ui("写下一章"))
         self._btn_write_next.setStyleSheet("QPushButton{background:#238636;color:#fff;font-weight:bold;}"
                                            "QPushButton:hover{background:#2ea043;}")
         self._btn_write_next.clicked.connect(lambda: self._emit_action("write_next_chapter"))
         btn_row.addWidget(self._btn_write_next)
-        btn_edit = QPushButton("编辑章节")
+        btn_edit = QPushButton(tr_ui("编辑章节"))
         btn_edit.setStyleSheet(
             "QPushButton{background:#1f6feb;border:none;border-radius:4px;"
             "color:#fff;padding:4px 12px;font-size:11px;}"
@@ -1994,7 +1994,7 @@ class NovelRightPanel(QWidget):
         )
         btn_edit.clicked.connect(self._edit_selected_chapter)
         btn_row.addWidget(btn_edit)
-        btn_revise = QPushButton("AI修订")
+        btn_revise = QPushButton(tr_ui("AI修订"))
         btn_revise.setStyleSheet(
             "QPushButton{background:#8957e5;border:none;border-radius:4px;"
             "color:#fff;padding:4px 12px;font-size:11px;}"
@@ -2002,10 +2002,10 @@ class NovelRightPanel(QWidget):
         )
         btn_revise.clicked.connect(self._revise_selected_chapter)
         btn_row.addWidget(btn_revise)
-        btn = QPushButton("审计")
+        btn = QPushButton(tr_ui("审计"))
         btn.clicked.connect(lambda: self._emit_action("audit_selected"))
         btn_row.addWidget(btn)
-        btn = QPushButton("刷新")
+        btn = QPushButton(tr_ui("刷新"))
         btn.clicked.connect(self._refresh_chapters)
         btn_row.addWidget(btn)
         btn_row.addStretch()
@@ -2036,10 +2036,10 @@ class NovelRightPanel(QWidget):
         lay.addWidget(self._world_detail)
 
         btn_row = QHBoxLayout()
-        btn = QPushButton("刷新")
+        btn = QPushButton(tr_ui("刷新"))
         btn.clicked.connect(self._refresh_world)
         btn_row.addWidget(btn)
-        btn_edit = QPushButton("编辑选中")
+        btn_edit = QPushButton(tr_ui("编辑选中"))
         btn_edit.setStyleSheet(
             "QPushButton{background:#1f6feb;border:none;border-radius:4px;"
             "color:#fff;padding:4px 12px;font-size:11px;}"
@@ -2047,7 +2047,7 @@ class NovelRightPanel(QWidget):
         )
         btn_edit.clicked.connect(self._edit_selected_world_item)
         btn_row.addWidget(btn_edit)
-        btn_del = QPushButton("删除选中")
+        btn_del = QPushButton(tr_ui("删除选中"))
         btn_del.setStyleSheet(
             "QPushButton{background:#da3633;border:none;border-radius:4px;"
             "color:#fff;padding:4px 12px;font-size:11px;}"
@@ -2055,12 +2055,12 @@ class NovelRightPanel(QWidget):
         )
         btn_del.clicked.connect(self._delete_selected_world_item)
         btn_row.addWidget(btn_del)
-        btn_add_loc = QPushButton("+地点")
-        btn_add_loc.setToolTip("添加新地点")
+        btn_add_loc = QPushButton(tr_ui("+地点"))
+        btn_add_loc.setToolTip(tr_ui('添加新地点'))
         btn_add_loc.clicked.connect(self._add_world_location)
         btn_row.addWidget(btn_add_loc)
-        btn_add_fac = QPushButton("+势力")
-        btn_add_fac.setToolTip("添加新势力")
+        btn_add_fac = QPushButton(tr_ui("+势力"))
+        btn_add_fac.setToolTip(tr_ui('添加新势力'))
         btn_add_fac.clicked.connect(self._add_world_faction)
         btn_row.addWidget(btn_add_fac)
         btn_row.addStretch()
@@ -2081,10 +2081,10 @@ class NovelRightPanel(QWidget):
         lay.addWidget(self._tracking_text)
 
         btn_row = QHBoxLayout()
-        btn = QPushButton("刷新状态")
+        btn = QPushButton(tr_ui("刷新状态"))
         btn.clicked.connect(self._refresh_tracking)
         btn_row.addWidget(btn)
-        btn_resolve = QPushButton("标记伏笔回收")
+        btn_resolve = QPushButton(tr_ui("标记伏笔回收"))
         btn_resolve.setStyleSheet(
             "QPushButton{background:#1f6feb;border:none;border-radius:4px;"
             "color:#fff;padding:4px 12px;font-size:11px;}"
@@ -2092,7 +2092,7 @@ class NovelRightPanel(QWidget):
         )
         btn_resolve.clicked.connect(self._resolve_hook_dialog)
         btn_row.addWidget(btn_resolve)
-        btn_rel = QPushButton("调整关系")
+        btn_rel = QPushButton(tr_ui("调整关系"))
         btn_rel.setStyleSheet(
             "QPushButton{background:#8957e5;border:none;border-radius:4px;"
             "color:#fff;padding:4px 12px;font-size:11px;}"
@@ -2110,30 +2110,30 @@ class NovelRightPanel(QWidget):
         lay.setContentsMargins(6, 6, 6, 6)
         lay.setSpacing(6)
 
-        info = QLabel("叙事知识图谱 — 基于 CodeGraph 架构思想构建，可视化角色关系、因果链和伏笔网络")
+        info = QLabel(tr_ui("叙事知识图谱 — 基于 CodeGraph 架构思想构建，可视化角色关系、因果链和伏笔网络"))
         info.setStyleSheet("color:#8b949e;font-size:10px;")
         info.setWordWrap(True)
         lay.addWidget(info)
 
-        summary_group = QGroupBox("图谱概览")
+        summary_group = QGroupBox(tr_ui("图谱概览"))
         summary_lay = QGridLayout(summary_group)
         summary_lay.setSpacing(4)
 
-        self._graph_nodes_label = QLabel("节点: --")
+        self._graph_nodes_label = QLabel(tr_ui("节点: --"))
         self._graph_nodes_label.setStyleSheet("color:#c9d1d9;font-size:11px;")
         summary_lay.addWidget(self._graph_nodes_label, 0, 0)
-        self._graph_edges_label = QLabel("边: --")
+        self._graph_edges_label = QLabel(tr_ui("边: --"))
         self._graph_edges_label.setStyleSheet("color:#c9d1d9;font-size:11px;")
         summary_lay.addWidget(self._graph_edges_label, 0, 1)
-        self._graph_hooks_label = QLabel("未闭合伏笔: --")
+        self._graph_hooks_label = QLabel(tr_ui("未闭合伏笔: --"))
         self._graph_hooks_label.setStyleSheet("color:#c9d1d9;font-size:11px;")
         summary_lay.addWidget(self._graph_hooks_label, 1, 0)
-        self._graph_threads_label = QLabel("活跃线程: --")
+        self._graph_threads_label = QLabel(tr_ui("活跃线程: --"))
         self._graph_threads_label.setStyleSheet("color:#c9d1d9;font-size:11px;")
         summary_lay.addWidget(self._graph_threads_label, 1, 1)
         lay.addWidget(summary_group)
 
-        query_group = QGroupBox("图谱查询")
+        query_group = QGroupBox(tr_ui("图谱查询"))
         query_lay = QVBoxLayout(query_group)
         query_lay.setSpacing(4)
 
@@ -2151,13 +2151,13 @@ class NovelRightPanel(QWidget):
         )
         query_row.addWidget(self._graph_query_combo)
         self._graph_query_input = QLineEdit()
-        self._graph_query_input.setPlaceholderText("角色ID / 事件ID / 搜索关键词...")
+        self._graph_query_input.setPlaceholderText(tr_ui("角色ID / 事件ID / 搜索关键词..."))
         self._graph_query_input.setStyleSheet(
             "QLineEdit{background:#0d1117;border:1px solid #30363d;border-radius:4px;"
             "color:#c9d1d9;padding:4px;font-size:11px;}"
         )
         query_row.addWidget(self._graph_query_input)
-        btn_query = QPushButton("查询")
+        btn_query = QPushButton(tr_ui("查询"))
         btn_query.setStyleSheet(
             "QPushButton{background:#1f6feb;border:none;border-radius:4px;"
             "color:#fff;padding:4px 12px;font-size:11px;}"
@@ -2168,7 +2168,7 @@ class NovelRightPanel(QWidget):
         query_lay.addLayout(query_row)
         lay.addWidget(query_group)
 
-        result_group = QGroupBox("查询结果")
+        result_group = QGroupBox(tr_ui("查询结果"))
         result_lay = QVBoxLayout(result_group)
         self._graph_result = QTextEdit()
         self._graph_result.setReadOnly(True)
@@ -2180,7 +2180,7 @@ class NovelRightPanel(QWidget):
         result_lay.addWidget(self._graph_result)
 
         node_edit_row = QHBoxLayout()
-        btn_edit_node = QPushButton("编辑选中节点")
+        btn_edit_node = QPushButton(tr_ui("编辑选中节点"))
         btn_edit_node.setStyleSheet(
             "QPushButton{background:#1f6feb;border:none;border-radius:4px;"
             "color:#fff;padding:4px 12px;font-size:11px;}"
@@ -2188,7 +2188,7 @@ class NovelRightPanel(QWidget):
         )
         btn_edit_node.clicked.connect(self._edit_graph_node)
         node_edit_row.addWidget(btn_edit_node)
-        btn_del_node = QPushButton("删除选中节点")
+        btn_del_node = QPushButton(tr_ui("删除选中节点"))
         btn_del_node.setStyleSheet(
             "QPushButton{background:#da3633;border:none;border-radius:4px;"
             "color:#fff;padding:4px 12px;font-size:11px;}"
@@ -2200,12 +2200,12 @@ class NovelRightPanel(QWidget):
         result_lay.addLayout(node_edit_row)
         lay.addWidget(result_group)
 
-        consistency_group = QGroupBox("一致性检查")
+        consistency_group = QGroupBox(tr_ui("一致性检查"))
         consistency_lay = QVBoxLayout(consistency_group)
         consistency_lay.setSpacing(4)
 
         btn_row = QHBoxLayout()
-        btn_check = QPushButton("运行一致性检查")
+        btn_check = QPushButton(tr_ui("运行一致性检查"))
         btn_check.setStyleSheet(
             "QPushButton{background:#da3633;border:none;border-radius:4px;"
             "color:#fff;padding:6px 16px;font-size:11px;}"
@@ -2214,7 +2214,7 @@ class NovelRightPanel(QWidget):
         btn_check.clicked.connect(self._graph_consistency_check)
         btn_row.addWidget(btn_check)
 
-        btn_rebuild = QPushButton("重建图谱")
+        btn_rebuild = QPushButton(tr_ui("重建图谱"))
         btn_rebuild.setStyleSheet(
             "QPushButton{background:#6e40c9;border:none;border-radius:4px;"
             "color:#fff;padding:6px 16px;font-size:11px;}"
@@ -2239,7 +2239,7 @@ class NovelRightPanel(QWidget):
 
     def _graph_query(self):
         if not self._workspace or not self._book_id:
-            self._graph_result.setText("请先选择一本书")
+            self._graph_result.setText(tr_ui("请先选择一本书"))
             return
         query_map = {
             "角色档案": "character_profile",
@@ -2258,12 +2258,12 @@ class NovelRightPanel(QWidget):
                 NarrativeGraphDB, NarrativeQueries, NarrativeTraversal,
             )
         except ImportError:
-            self._graph_result.setText("叙事图谱模块未加载")
+            self._graph_result.setText(tr_ui("叙事图谱模块未加载"))
             return
 
         db_path = Path(self._workspace) / "books" / self._book_id / "state" / "narrative_graph.db"
         if not db_path.exists():
-            self._graph_result.setText("图谱数据库不存在，请先写章节以自动建立图谱")
+            self._graph_result.setText(tr_ui("图谱数据库不存在，请先写章节以自动建立图谱"))
             return
 
         db = NarrativeGraphDB(db_path)
@@ -2313,7 +2313,7 @@ class NovelRightPanel(QWidget):
 
             elif query_type == "relationship_network":
                 if not query_input:
-                    self._graph_result.setText("请输入角色ID")
+                    self._graph_result.setText(tr_ui("请输入角色ID"))
                     return
                 network = queries.get_relationship_network(query_input, 2)
                 lines = [f"<b>关系网络</b> (中心: {query_input}):<br>"]
@@ -2353,7 +2353,7 @@ class NovelRightPanel(QWidget):
 
             elif query_type == "search":
                 if not query_input:
-                    self._graph_result.setText("请输入搜索关键词")
+                    self._graph_result.setText(tr_ui("请输入搜索关键词"))
                     return
                 results = queries.search_narrative(query_input)
                 if not results:
@@ -2384,30 +2384,30 @@ class NovelRightPanel(QWidget):
                     f"  活跃线程: {summary['active_threads']}, 休眠: {summary['dormant_threads']}<br>",
                 ]
                 self._graph_result.setHtml("".join(lines))
-                self._graph_nodes_label.setText(f"节点: {summary['nodes']}")
-                self._graph_edges_label.setText(f"边: {summary['edges']}")
-                self._graph_hooks_label.setText(f"未闭合伏笔: {summary['open_hooks']}")
-                self._graph_threads_label.setText(f"活跃线程: {summary['active_threads']}")
+                self._graph_nodes_label.setText(tr_ui("节点: {nodes}", nodes=summary['nodes']))
+                self._graph_edges_label.setText(tr_ui("边: {edges}", edges=summary['edges']))
+                self._graph_hooks_label.setText(tr_ui("未闭合伏笔: {open_hooks}", open_hooks=summary['open_hooks']))
+                self._graph_threads_label.setText(tr_ui("活跃线程: {active_threads}", active_threads=summary['active_threads']))
         except Exception as e:
-            self._graph_result.setText(f"查询失败: {e}")
+            self._graph_result.setText(tr_ui("查询失败: {e}", e=e))
         finally:
             db.close()
 
     def _graph_consistency_check(self):
         if not self._workspace or not self._book_id:
-            self._consistency_result.setText("请先选择一本书")
+            self._consistency_result.setText(tr_ui("请先选择一本书"))
             return
         try:
             from gangge.dramatica.narrative_graph import (
                 NarrativeGraphDB, ConsistencyChecker,
             )
         except ImportError:
-            self._consistency_result.setText("叙事图谱模块未加载")
+            self._consistency_result.setText(tr_ui("叙事图谱模块未加载"))
             return
 
         db_path = Path(self._workspace) / "books" / self._book_id / "state" / "narrative_graph.db"
         if not db_path.exists():
-            self._consistency_result.setText("图谱数据库不存在，请先写章节以自动建立图谱")
+            self._consistency_result.setText(tr_ui("图谱数据库不存在，请先写章节以自动建立图谱"))
             return
 
         db = NarrativeGraphDB(db_path)
@@ -2447,7 +2447,7 @@ class NovelRightPanel(QWidget):
 
             self._consistency_result.setHtml("".join(lines))
         except Exception as e:
-            self._consistency_result.setText(f"检查失败: {e}")
+            self._consistency_result.setText(tr_ui("检查失败: {e}", e=e))
         finally:
             db.close()
 
@@ -2459,7 +2459,7 @@ class NovelRightPanel(QWidget):
                 NarrativeGraphDB, NarrativeIndexer,
             )
         except ImportError:
-            self._graph_result.setText("叙事图谱模块未加载")
+            self._graph_result.setText(tr_ui("叙事图谱模块未加载"))
             return
 
         book_dir = Path(self._workspace) / "books" / self._book_id
@@ -2479,10 +2479,10 @@ class NovelRightPanel(QWidget):
                 f"  边: {stats['edges']}<br>"
                 f"  已索引章节: {stats['chapters']}"
             )
-            self._graph_nodes_label.setText(f"节点: {stats['nodes']}")
-            self._graph_edges_label.setText(f"边: {stats['edges']}")
+            self._graph_nodes_label.setText(tr_ui("节点: {nodes}", nodes=stats['nodes']))
+            self._graph_edges_label.setText(tr_ui("边: {edges}", edges=stats['edges']))
         except Exception as e:
-            self._graph_result.setText(f"重建失败: {e}")
+            self._graph_result.setText(tr_ui("重建失败: {e}", e=e))
         finally:
             db.close()
 
@@ -2493,7 +2493,7 @@ class NovelRightPanel(QWidget):
         query_input = self._graph_query_input.text().strip()
         if not query_input:
             from PyQt6.QtWidgets import QMessageBox
-            QMessageBox.information(self, "提示", "请在查询输入框中输入要编辑的节点ID")
+            QMessageBox.information(self, tr_ui("提示"), tr_ui("请在查询输入框中输入要编辑的节点ID"))
             return
 
         try:
@@ -2509,12 +2509,12 @@ class NovelRightPanel(QWidget):
         try:
             node = db.get_node(query_input)
             if not node:
-                self._graph_result.setText(f"节点 {query_input} 不存在")
+                self._graph_result.setText(tr_ui("节点 {query_input} 不存在", query_input=query_input))
                 return
 
             from PyQt6.QtWidgets import QDialog, QFormLayout, QLineEdit, QTextEdit, QDialogButtonBox
             dlg = QDialog(self)
-            dlg.setWindowTitle(f"编辑图谱节点 - {node['name']}")
+            dlg.setWindowTitle(tr_ui('编辑图谱节点 - {name}', name=node['name']))
             dlg.setMinimumWidth(400)
             dlg.setStyleSheet("QDialog{background:#161b22;color:#c9d1d9;} QLabel{color:#c9d1d9;} "
                               "QLineEdit,QTextEdit{background:#0d1117;border:1px solid #30363d;border-radius:4px;"
@@ -2544,7 +2544,7 @@ class NovelRightPanel(QWidget):
                 )
                 self._graph_result.setHtml(f"<span style='color:#3fb950'>✅ 节点 {query_input} 已更新</span>")
         except Exception as e:
-            self._graph_result.setText(f"编辑失败: {e}")
+            self._graph_result.setText(tr_ui("编辑失败: {e}", e=e))
         finally:
             db.close()
 
@@ -2555,12 +2555,12 @@ class NovelRightPanel(QWidget):
         query_input = self._graph_query_input.text().strip()
         if not query_input:
             from PyQt6.QtWidgets import QMessageBox
-            QMessageBox.information(self, "提示", "请在查询输入框中输入要删除的节点ID")
+            QMessageBox.information(self, tr_ui("提示"), tr_ui("请在查询输入框中输入要删除的节点ID"))
             return
 
         from PyQt6.QtWidgets import QMessageBox
         reply = QMessageBox.question(
-            self, "确认删除", f"确定要删除节点「{query_input}」及其所有关联边吗？",
+            self, tr_ui("确认删除"), tr_ui("确定要删除节点「{query_input}」及其所有关联边吗？", query_input=query_input),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if reply != QMessageBox.StandardButton.Yes:
@@ -2581,7 +2581,7 @@ class NovelRightPanel(QWidget):
             self._graph_result.setHtml(f"<span style='color:#f85149'>🗑 节点 {query_input} 已删除</span>")
             self._refresh_graph()
         except Exception as e:
-            self._graph_result.setText(f"删除失败: {e}")
+            self._graph_result.setText(tr_ui("删除失败: {e}", e=e))
         finally:
             db.close()
 
@@ -2591,39 +2591,39 @@ class NovelRightPanel(QWidget):
         lay.setContentsMargins(6, 6, 6, 6)
         lay.setSpacing(6)
 
-        info = QLabel("自定义敏感词和替换词库，写作时自动检测")
+        info = QLabel(tr_ui("自定义敏感词和替换词库，写作时自动检测"))
         info.setStyleSheet("color:#8b949e;font-size:10px;")
         lay.addWidget(info)
 
-        wb_group = QGroupBox("敏感词列表")
+        wb_group = QGroupBox(tr_ui("敏感词列表"))
         wb_lay = QVBoxLayout(wb_group)
         self._word_list = QListWidget()
         self._word_list.setAlternatingRowColors(True)
         wb_lay.addWidget(self._word_list)
         wb_btn_row = QHBoxLayout()
         self._word_input = QLineEdit()
-        self._word_input.setPlaceholderText("输入敏感词...")
+        self._word_input.setPlaceholderText(tr_ui("输入敏感词..."))
         wb_btn_row.addWidget(self._word_input)
-        btn_add = QPushButton("添加")
+        btn_add = QPushButton(tr_ui("添加"))
         btn_add.clicked.connect(self._add_word)
         wb_btn_row.addWidget(btn_add)
-        btn_del = QPushButton("删除")
+        btn_del = QPushButton(tr_ui("删除"))
         btn_del.clicked.connect(self._del_word)
         wb_btn_row.addWidget(btn_del)
         wb_lay.addLayout(wb_btn_row)
         lay.addWidget(wb_group)
 
-        style_group = QGroupBox("风格指南")
+        style_group = QGroupBox(tr_ui("风格指南"))
         style_lay = QVBoxLayout(style_group)
         self._style_edit = QPlainTextEdit()
         self._style_edit.setMaximumHeight(100)
-        self._style_edit.setPlaceholderText("输入风格指南（如：不用网络用语、避免西式句式...）")
+        self._style_edit.setPlaceholderText(tr_ui("输入风格指南（如：不用网络用语、避免西式句式...）"))
         self._style_edit.setStyleSheet(
             "QPlainTextEdit{background:#0d1117;border:1px solid #30363d;border-radius:4px;"
             "color:#c9d1d9;font-size:11px;padding:4px;}"
         )
         style_lay.addWidget(self._style_edit)
-        btn_save_style = QPushButton("保存风格指南")
+        btn_save_style = QPushButton(tr_ui("保存风格指南"))
         btn_save_style.clicked.connect(self._save_style_guide)
         style_lay.addWidget(btn_save_style)
         lay.addWidget(style_group)
@@ -2685,13 +2685,13 @@ class NovelRightPanel(QWidget):
                 cfg = json.loads(config_path.read_text(encoding="utf-8"))
                 self._header.setText(f"{cfg.get('title', '?')} — {cfg.get('genre', '')}")
                 self._stat_title.setText(cfg.get("title", "--"))
-                self._stat_genre.setText(f"题材: {cfg.get('genre', '--')}")
+                self._stat_genre.setText(tr_ui("题材: {genre}", genre=cfg.get('genre', '--')))
                 target = cfg.get("target_chapters", 0)
-                self._stat_chapters.setText(f"进度: {current_ch}/{target}章")
-                self._stat_words.setText(f"总字数: {total_words:,}")
-                self._stat_hooks.setText(f"伏笔: {open_h}开/{closed_h}闭")
-                self._stat_causal.setText(f"因果链: {causal_n}")
-                self._stat_threads.setText(f"线程: {thread_n}")
+                self._stat_chapters.setText(tr_ui("进度: {current_ch}/{target}章", current_ch=current_ch, target=target))
+                self._stat_words.setText(tr_ui("总字数: {total_words:,}", total_words=total_words))
+                self._stat_hooks.setText(tr_ui("伏笔: {open_h}开/{closed_h}闭", open_h=open_h, closed_h=closed_h))
+                self._stat_causal.setText(tr_ui("因果链: {causal_n}", causal_n=causal_n))
+                self._stat_threads.setText(tr_ui("线程: {thread_n}", thread_n=thread_n))
                 if target > 0:
                     self._progress_bar.setValue(min(100, int(current_ch / target * 100)))
             except Exception:
@@ -2831,7 +2831,7 @@ class NovelRightPanel(QWidget):
 
         from PyQt6.QtWidgets import QDialog, QFormLayout, QLineEdit, QDialogButtonBox
         dlg = QDialog(self)
-        dlg.setWindowTitle(f"编辑角色 - {c.get('name', char_id)}")
+        dlg.setWindowTitle(tr_ui('编辑角色 - {name}', name=c.get('name', char_id)))
         dlg.setStyleSheet("QDialog{background:#161b22;color:#c9d1d9;} QLabel{color:#c9d1d9;} "
                           "QLineEdit{background:#0d1117;border:1px solid #30363d;border-radius:4px;"
                           "color:#c9d1d9;padding:4px;}")
@@ -2853,7 +2853,7 @@ class NovelRightPanel(QWidget):
             fields["need_internal"] = le_int
 
         from PyQt6.QtWidgets import QCheckBox
-        cb_main = QCheckBox("是主角团成员")
+        cb_main = QCheckBox(tr_ui("是主角团成员"))
         cb_main.setChecked(c.get("is_main_cast", False))
         cb_main.setStyleSheet("QCheckBox{color:#c9d1d9;}")
         form.addRow("主角团", cb_main)
@@ -2882,7 +2882,7 @@ class NovelRightPanel(QWidget):
 
         from PyQt6.QtWidgets import QMessageBox
         reply = QMessageBox.question(
-            self, "确认删除", f"确定要删除角色「{char_name}」吗？",
+            self, tr_ui("确认删除"), tr_ui("确定要删除角色「{char_name}」吗？", char_name=char_name),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if reply == QMessageBox.StandardButton.Yes:
@@ -2893,7 +2893,7 @@ class NovelRightPanel(QWidget):
 
     def _refresh_outline(self):
         self._outline_tree.clear()
-        self._outline_info.setText("尚未生成大纲")
+        self._outline_info.setText(tr_ui("尚未生成大纲"))
         if not self._workspace or not self._book_id:
             return
 
@@ -2938,7 +2938,7 @@ class NovelRightPanel(QWidget):
                 prev_arc = self._outline_arc_filter.currentData() or ""
                 self._outline_arc_filter.blockSignals(True)
                 self._outline_arc_filter.clear()
-                self._outline_arc_filter.addItem("全部篇章", "")
+                self._outline_arc_filter.addItem(tr_ui("全部篇章"), "")
                 arcs = data.get("arcs", [])
                 for arc in arcs:
                     arc_name = arc.get("name", "")
@@ -3117,7 +3117,7 @@ class NovelRightPanel(QWidget):
             return
 
         dlg = QDialog(self)
-        dlg.setWindowTitle(f"编辑第 {ch_num} 章章纲")
+        dlg.setWindowTitle(tr_ui('编辑第 {ch_num} 章章纲', ch_num=ch_num))
         dlg.setMinimumWidth(400)
         dlg.setStyleSheet("QDialog{background:#161b22;color:#c9d1d9;} QLabel{color:#c9d1d9;} "
                           "QLineEdit,QTextEdit{background:#0d1117;border:1px solid #30363d;border-radius:4px;"
@@ -3185,7 +3185,7 @@ class NovelRightPanel(QWidget):
 
         seq_number = seq.get("number", seq_idx + 1)
         dlg = QDialog(self)
-        dlg.setWindowTitle(f"编辑序列 {seq_number}")
+        dlg.setWindowTitle(tr_ui('编辑序列 {seq_number}', seq_number=seq_number))
         dlg.setMinimumWidth(420)
         dlg.setStyleSheet("QDialog{background:#161b22;color:#c9d1d9;} QLabel{color:#c9d1d9;} "
                           "QLineEdit,QTextEdit,QSpinBox{background:#0d1117;border:1px solid #30363d;border-radius:4px;"
@@ -3233,7 +3233,7 @@ class NovelRightPanel(QWidget):
 
         outline_path = Path(self._workspace) / "books" / self._book_id / "state" / "outline.json"
         if not outline_path.exists():
-            self._arcs_info.setText("尚未生成大纲，请先生成大纲")
+            self._arcs_info.setText(tr_ui("尚未生成大纲，请先生成大纲"))
             return
 
         try:
@@ -3266,7 +3266,7 @@ class NovelRightPanel(QWidget):
             self._arcs_info.setText(" | ".join(info_parts))
 
             if not arcs:
-                self._arcs_info.setText("尚无篇章，请点击「添加篇章」创建第一个篇章。")
+                self._arcs_info.setText(tr_ui("尚无篇章，请点击「添加篇章」创建第一个篇章。"))
                 return
 
             for arc in arcs:
@@ -3282,7 +3282,7 @@ class NovelRightPanel(QWidget):
                 self._arcs_table.setItem(row, 4, QTableWidgetItem(status))
                 self._arc_data_cache.append(arc)
         except Exception:
-            self._arcs_info.setText("大纲加载失败")
+            self._arcs_info.setText(tr_ui("大纲加载失败"))
 
         # 保持原来的选中行，避免编辑完跳回第一篇
         rows = self._arcs_table.rowCount()
@@ -3372,20 +3372,20 @@ class NovelRightPanel(QWidget):
             return
         from PyQt6.QtWidgets import QDialog, QFormLayout, QLineEdit, QTextEdit, QDialogButtonBox
         dlg = QDialog(self)
-        dlg.setWindowTitle("添加新篇章")
+        dlg.setWindowTitle(tr_ui('添加新篇章'))
         dlg.setStyleSheet("QDialog{background:#161b22;color:#c9d1d9;} QLabel{color:#c9d1d9;} "
                           "QLineEdit,QTextEdit{background:#0d1117;border:1px solid #30363d;border-radius:4px;"
                           "color:#c9d1d9;padding:4px;}")
         form = QFormLayout(dlg)
         le_name = QLineEdit()
-        le_name.setPlaceholderText("如：东海篇")
+        le_name.setPlaceholderText(tr_ui('如：东海篇'))
         form.addRow("篇章名称", le_name)
         le_goal = QLineEdit()
-        le_goal.setPlaceholderText("这个篇章的小目标，服务于总目标")
+        le_goal.setPlaceholderText(tr_ui('这个篇章的小目标，服务于总目标'))
         form.addRow("篇章目标", le_goal)
         te_summary = QTextEdit()
         te_summary.setMaximumHeight(120)
-        te_summary.setPlaceholderText("简述这个篇章要讲什么故事")
+        te_summary.setPlaceholderText(tr_ui('简述这个篇章要讲什么故事'))
         form.addRow("篇章概要", te_summary)
         btns = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         btns.accepted.connect(dlg.accept)
@@ -3415,7 +3415,7 @@ class NovelRightPanel(QWidget):
     def _edit_arc_data(self, arc):
         from PyQt6.QtWidgets import QDialog, QFormLayout, QLineEdit, QTextEdit, QDialogButtonBox
         dlg = QDialog(self)
-        dlg.setWindowTitle(f"编辑篇章 - {arc.get('name', '')}")
+        dlg.setWindowTitle(tr_ui('编辑篇章 - {name}', name=arc.get('name', '')))
         dlg.setStyleSheet("QDialog{background:#161b22;color:#c9d1d9;} QLabel{color:#c9d1d9;} "
                           "QLineEdit,QTextEdit{background:#0d1117;border:1px solid #30363d;border-radius:4px;"
                           "color:#c9d1d9;padding:4px;}")
@@ -3461,8 +3461,8 @@ class NovelRightPanel(QWidget):
         arc_name = arc.get("name", f"第{arc.get('order', '?')}篇")
         from PyQt6.QtWidgets import QMessageBox
         reply = QMessageBox.question(
-            self, "确认删除",
-            f"确定要删除篇章「{arc_name}」吗？\n该篇章下的所有序列和大纲数据将被移除。",
+            self, tr_ui("确认删除"),
+            tr_ui("确定要删除篇章「{arc_name}」吗？\n该篇章下的所有序列和大纲数据将被移除。", arc_name=arc_name),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -3474,7 +3474,7 @@ class NovelRightPanel(QWidget):
     def _generate_arc_outline(self):
         row = self._arcs_table.currentRow()
         if row < 0 or row >= len(self._arc_data_cache):
-            self._append_system_msg("⚠️ 请先选择一个篇章")
+            self._append_system_msg(tr_ui('⚠️ 请先选择一个篇章'))
             return
         arc = self._arc_data_cache[row]
         arc_name = arc.get("name", f"第{arc.get('order', '?')}篇")
@@ -3483,31 +3483,28 @@ class NovelRightPanel(QWidget):
         cmd = (f'novel_outline(book_id={json.dumps(self._book_id, ensure_ascii=False)}, '
                f'arc_name={json.dumps(arc_name, ensure_ascii=False)})')
         self._append_system_msg(
-            f"📝 正在为篇章「{arc_name}」生成3幕结构大纲...\n"
-            f"目标：{arc_goal}\n"
-            f"概要：{arc_summary[:80]}{'…' if len(arc_summary) > 80 else ''}"
+            tr_ui('📝 正在为篇章「{arc}」生成3幕结构大纲...\n目标：{arc_goal}\n概要：{value}{value2}', arc=arc_name, arc_goal=arc_goal, value=arc_summary[:80], value2='…' if len(arc_summary) > 80 else '')
         )
         self._send_command(cmd)
 
     def _expand_arc_chapter_outlines(self):
         row = self._arcs_table.currentRow()
         if row < 0 or row >= len(self._arc_data_cache):
-            self._append_system_msg("⚠️ 请先选择一个篇章")
+            self._append_system_msg(tr_ui('⚠️ 请先选择一个篇章'))
             return
         arc = self._arc_data_cache[row]
         arc_name = arc.get("name", f"第{arc.get('order', '?')}篇")
         from PyQt6.QtWidgets import QMessageBox
         reply = QMessageBox.question(
-            self, "确认展开章纲",
-            f"确定要为篇章「{arc_name}」展开章节大纲吗？\n"
-            f"这会消耗较多 Token，请确认大纲内容已审核无误。",
+            self, tr_ui("确认展开章纲"),
+            tr_ui("确定要为篇章「{arc_name}」展开章节大纲吗？\n这会消耗较多 Token，请确认大纲内容已审核无误。", arc_name=arc_name),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
         if reply == QMessageBox.StandardButton.Yes:
             cmd = (f'novel_chapter_outlines(book_id={json.dumps(self._book_id, ensure_ascii=False)}, '
                    f'arc_name={json.dumps(arc_name, ensure_ascii=False)})')
-            self._append_system_msg(f"📋 正在为篇章「{arc_name}」展开章节大纲...")
+            self._append_system_msg(tr_ui('📋 正在为篇章「{arc}」展开章节大纲...', arc=arc_name))
             self._send_command(cmd)
 
     def _refresh_chapters(self):
@@ -3645,7 +3642,7 @@ class NovelRightPanel(QWidget):
 
         from PyQt6.QtWidgets import QDialog, QVBoxLayout, QTextEdit, QDialogButtonBox
         dlg = QDialog(self)
-        dlg.setWindowTitle(f"编辑第 {ch_num} 章")
+        dlg.setWindowTitle(tr_ui('编辑第 {ch_num} 章', ch_num=ch_num))
         dlg.setMinimumSize(600, 500)
         dlg.setStyleSheet("QDialog{background:#161b22;color:#c9d1d9;} "
                           "QTextEdit{background:#0d1117;border:1px solid #30363d;border-radius:4px;"
@@ -3681,7 +3678,7 @@ class NovelRightPanel(QWidget):
 
         from PyQt6.QtWidgets import QDialog, QFormLayout, QLineEdit, QDialogButtonBox
         dlg = QDialog(self)
-        dlg.setWindowTitle(f"AI 修订第 {ch_num} 章")
+        dlg.setWindowTitle(tr_ui('AI 修订第 {ch_num} 章', ch_num=ch_num))
         dlg.setMinimumWidth(400)
         dlg.setStyleSheet("QDialog{background:#161b22;color:#c9d1d9;} QLabel{color:#c9d1d9;} "
                           "QLineEdit{background:#0d1117;border:1px solid #30363d;border-radius:4px;"
@@ -3806,7 +3803,7 @@ class NovelRightPanel(QWidget):
             return
         from PyQt6.QtWidgets import QDialog, QFormLayout, QLineEdit, QTextEdit, QDialogButtonBox
         dlg = QDialog(self)
-        dlg.setWindowTitle("添加新地点")
+        dlg.setWindowTitle(tr_ui('添加新地点'))
         dlg.setMinimumWidth(400)
         dlg.setStyleSheet("QDialog{background:#161b22;color:#c9d1d9;} QLabel{color:#c9d1d9;} "
                           "QLineEdit,QTextEdit{background:#0d1117;border:1px solid #30363d;border-radius:4px;"
@@ -3841,7 +3838,7 @@ class NovelRightPanel(QWidget):
             return
         from PyQt6.QtWidgets import QDialog, QFormLayout, QLineEdit, QTextEdit, QDialogButtonBox
         dlg = QDialog(self)
-        dlg.setWindowTitle("添加新势力")
+        dlg.setWindowTitle(tr_ui('添加新势力'))
         dlg.setMinimumWidth(400)
         dlg.setStyleSheet("QDialog{background:#161b22;color:#c9d1d9;} QLabel{color:#c9d1d9;} "
                           "QLineEdit,QTextEdit{background:#0d1117;border:1px solid #30363d;border-radius:4px;"
@@ -3888,7 +3885,7 @@ class NovelRightPanel(QWidget):
         if role_data["type"] == "location":
             d = role_data["data"]
             dlg = QDialog(self)
-            dlg.setWindowTitle(f"编辑地点 - {d.get('name', '')}")
+            dlg.setWindowTitle(tr_ui('编辑地点 - {name}', name=d.get('name', '')))
             dlg.setMinimumWidth(400)
             dlg.setStyleSheet("QDialog{background:#161b22;color:#c9d1d9;} QLabel{color:#c9d1d9;} "
                               "QLineEdit,QTextEdit{background:#0d1117;border:1px solid #30363d;border-radius:4px;"
@@ -3923,7 +3920,7 @@ class NovelRightPanel(QWidget):
         elif role_data["type"] == "faction":
             d = role_data["data"]
             dlg = QDialog(self)
-            dlg.setWindowTitle(f"编辑势力 - {d.get('name', '')}")
+            dlg.setWindowTitle(tr_ui('编辑势力 - {name}', name=d.get('name', '')))
             dlg.setMinimumWidth(400)
             dlg.setStyleSheet("QDialog{background:#161b22;color:#c9d1d9;} QLabel{color:#c9d1d9;} "
                               "QLineEdit,QTextEdit{background:#0d1117;border:1px solid #30363d;border-radius:4px;"
@@ -3966,7 +3963,7 @@ class NovelRightPanel(QWidget):
         from PyQt6.QtWidgets import QMessageBox
         item_name = item.text(0)
         reply = QMessageBox.question(
-            self, "确认删除", f"确定要删除「{item_name}」吗？",
+            self, tr_ui("确认删除"), tr_ui("确定要删除「{item_name}」吗？", item_name=item_name),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if reply == QMessageBox.StandardButton.Yes:
@@ -4049,12 +4046,12 @@ class NovelRightPanel(QWidget):
         open_hooks = [h for h in data.get("pending_hooks", []) if h.get("status") == "open"]
         if not open_hooks:
             from PyQt6.QtWidgets import QMessageBox
-            QMessageBox.information(self, "提示", "没有未闭合的伏笔")
+            QMessageBox.information(self, tr_ui("提示"), tr_ui("没有未闭合的伏笔"))
             return
 
         from PyQt6.QtWidgets import QDialog, QFormLayout, QComboBox, QSpinBox, QDialogButtonBox
         dlg = QDialog(self)
-        dlg.setWindowTitle("标记伏笔回收")
+        dlg.setWindowTitle(tr_ui('标记伏笔回收'))
         dlg.setMinimumWidth(350)
         dlg.setStyleSheet("QDialog{background:#161b22;color:#c9d1d9;} QLabel{color:#c9d1d9;} "
                           "QComboBox,QSpinBox{background:#0d1117;border:1px solid #30363d;border-radius:4px;"
@@ -4087,7 +4084,7 @@ class NovelRightPanel(QWidget):
     def _add_character_dialog(self):
         if not self._workspace or not self._book_id:
             from PyQt6.QtWidgets import QMessageBox
-            QMessageBox.information(self, "提示", "请先选择一本书")
+            QMessageBox.information(self, tr_ui("提示"), tr_ui("请先选择一本书"))
             return
 
         from PyQt6.QtWidgets import (
@@ -4095,7 +4092,7 @@ class NovelRightPanel(QWidget):
         )
 
         dlg = QDialog(self)
-        dlg.setWindowTitle("添加角色")
+        dlg.setWindowTitle(tr_ui('添加角色'))
         dlg.setMinimumWidth(400)
         dlg.setStyleSheet("QDialog{background:#161b22;color:#c9d1d9;} QLabel{color:#c9d1d9;} "
                           "QLineEdit,QComboBox{background:#0d1117;border:1px solid #30363d;border-radius:4px;"
@@ -4112,7 +4109,7 @@ class NovelRightPanel(QWidget):
         form.addRow("定位", role_combo)
 
         profile_edit = QLineEdit()
-        profile_edit.setPlaceholderText("一句话人设")
+        profile_edit.setPlaceholderText(tr_ui('一句话人设'))
         form.addRow("人设", profile_edit)
 
         backstory_edit = QLineEdit()
@@ -4124,7 +4121,7 @@ class NovelRightPanel(QWidget):
         inner_edit = QLineEdit()
         form.addRow("内在需求", inner_edit)
 
-        main_cast_cb = QCheckBox("主要角色")
+        main_cast_cb = QCheckBox(tr_ui("主要角色"))
         form.addRow("", main_cast_cb)
 
         btns = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
@@ -4137,7 +4134,7 @@ class NovelRightPanel(QWidget):
         name = name_edit.text().strip()
         if not name:
             from PyQt6.QtWidgets import QMessageBox
-            QMessageBox.warning(self, "提示", "角色姓名不能为空")
+            QMessageBox.warning(self, tr_ui("提示"), tr_ui("角色姓名不能为空"))
             return
 
         import re as _re
@@ -4170,12 +4167,12 @@ class NovelRightPanel(QWidget):
         char_names = {cid: c.get("name", cid) for cid, c in chars.items()}
         if len(char_names) < 2:
             from PyQt6.QtWidgets import QMessageBox
-            QMessageBox.information(self, "提示", "至少需要两个角色才能调整关系")
+            QMessageBox.information(self, tr_ui("提示"), tr_ui("至少需要两个角色才能调整关系"))
             return
 
         from PyQt6.QtWidgets import QDialog, QFormLayout, QComboBox, QSpinBox, QLineEdit, QDialogButtonBox
         dlg = QDialog(self)
-        dlg.setWindowTitle("调整角色关系")
+        dlg.setWindowTitle(tr_ui('调整角色关系'))
         dlg.setMinimumWidth(400)
         dlg.setStyleSheet("QDialog{background:#161b22;color:#c9d1d9;} QLabel{color:#c9d1d9;} "
                           "QComboBox,QSpinBox,QLineEdit{background:#0d1117;border:1px solid #30363d;border-radius:4px;"
@@ -4219,35 +4216,35 @@ class NovelRightPanel(QWidget):
 
     def _refresh_graph(self):
         if not self._workspace or not self._book_id:
-            self._graph_nodes_label.setText("节点: --")
-            self._graph_edges_label.setText("边: --")
-            self._graph_hooks_label.setText("未闭合伏笔: --")
-            self._graph_threads_label.setText("活跃线程: --")
+            self._graph_nodes_label.setText(tr_ui("节点: --"))
+            self._graph_edges_label.setText(tr_ui("边: --"))
+            self._graph_hooks_label.setText(tr_ui("未闭合伏笔: --"))
+            self._graph_threads_label.setText(tr_ui("活跃线程: --"))
             return
         try:
             from gangge.dramatica.narrative_graph import NarrativeGraphDB, NarrativeQueries
             db_path = Path(self._workspace) / "books" / self._book_id / "state" / "narrative_graph.db"
             if not db_path.exists():
-                self._graph_nodes_label.setText("节点: 0")
-                self._graph_edges_label.setText("边: 0")
-                self._graph_hooks_label.setText("未闭合伏笔: 0")
-                self._graph_threads_label.setText("活跃线程: 0")
+                self._graph_nodes_label.setText(tr_ui("节点: 0"))
+                self._graph_edges_label.setText(tr_ui("边: 0"))
+                self._graph_hooks_label.setText(tr_ui("未闭合伏笔: 0"))
+                self._graph_threads_label.setText(tr_ui("活跃线程: 0"))
                 return
             db = NarrativeGraphDB(db_path)
             queries = NarrativeQueries(db)
             try:
                 summary = queries.get_graph_summary()
-                self._graph_nodes_label.setText(f"节点: {summary['nodes']}")
-                self._graph_edges_label.setText(f"边: {summary['edges']}")
-                self._graph_hooks_label.setText(f"未闭合伏笔: {summary['open_hooks']}")
-                self._graph_threads_label.setText(f"活跃线程: {summary['active_threads']}")
+                self._graph_nodes_label.setText(tr_ui("节点: {nodes}", nodes=summary['nodes']))
+                self._graph_edges_label.setText(tr_ui("边: {edges}", edges=summary['edges']))
+                self._graph_hooks_label.setText(tr_ui("未闭合伏笔: {open_hooks}", open_hooks=summary['open_hooks']))
+                self._graph_threads_label.setText(tr_ui("活跃线程: {active_threads}", active_threads=summary['active_threads']))
             finally:
                 db.close()
         except Exception:
-            self._graph_nodes_label.setText("节点: --")
-            self._graph_edges_label.setText("边: --")
-            self._graph_hooks_label.setText("未闭合伏笔: --")
-            self._graph_threads_label.setText("活跃线程: --")
+            self._graph_nodes_label.setText(tr_ui("节点: --"))
+            self._graph_edges_label.setText(tr_ui("边: --"))
+            self._graph_hooks_label.setText(tr_ui("未闭合伏笔: --"))
+            self._graph_threads_label.setText(tr_ui("活跃线程: --"))
 
     def _refresh_wordbank(self):
         self._word_list.clear()
@@ -4321,7 +4318,7 @@ class NovelRightPanel(QWidget):
 class NovelNewBookDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("新建小说")
+        self.setWindowTitle(tr_ui('新建小说'))
         self.setMinimumWidth(520)
         self.setStyleSheet(
             "QDialog{background:#0d1117;}"
@@ -4344,7 +4341,7 @@ class NovelNewBookDialog(QDialog):
         lay = QVBoxLayout(self)
         lay.setSpacing(12)
 
-        title_label = QLabel("创建新小说")
+        title_label = QLabel(tr_ui("创建新小说"))
         title_label.setStyleSheet("color:#f0f6fc;font-size:16px;font-weight:bold;")
         lay.addWidget(title_label)
 
@@ -4352,7 +4349,7 @@ class NovelNewBookDialog(QDialog):
         form.setSpacing(8)
 
         self._title_input = QLineEdit()
-        self._title_input.setPlaceholderText("输入小说书名...")
+        self._title_input.setPlaceholderText(tr_ui("输入小说书名..."))
         form.addRow("书名:", self._title_input)
 
         self._genre_combo = QComboBox()
@@ -4377,13 +4374,13 @@ class NovelNewBookDialog(QDialog):
 
         lay.addLayout(form)
 
-        ideas_label = QLabel("💡 创作构思（选填）")
+        ideas_label = QLabel(tr_ui("💡 创作构思（选填）"))
         ideas_label.setStyleSheet("color:#58a6ff;font-size:12px;font-weight:bold;margin-top:4px;")
         lay.addWidget(ideas_label)
 
         ideas_hint = QLabel(
-            "描述你的故事想法，AI 会根据你的构思自动配置角色和世界观。\n"
-            "如果暂时没有想法，留空即可，后续随时可以在聊天窗口补充。"
+            tr_ui("描述你的故事想法，AI 会根据你的构思自动配置角色和世界观。\n"
+            "如果暂时没有想法，留空即可，后续随时可以在聊天窗口补充。")
         )
         ideas_hint.setWordWrap(True)
         ideas_hint.setStyleSheet("color:#484f58;font-size:10px;margin-bottom:2px;")
@@ -4391,11 +4388,11 @@ class NovelNewBookDialog(QDialog):
 
         self._ideas_input = QTextEdit()
         self._ideas_input.setPlaceholderText(
-            "例如：\n"
+            tr_ui("例如：\n"
             "  • 一个程序员穿越到魔法世界，用编程思维破解魔法体系\n"
             "  • 主角表面是普通学生，实际上是隐藏的特工\n"
             "  • 末世废土背景，主角拥有植物操控能力，重建文明\n\n"
-            "提示：越具体，AI 生成的角色和大纲越贴合你的想法"
+            "提示：越具体，AI 生成的角色和大纲越贴合你的想法")
         )
         self._ideas_input.setMaximumHeight(120)
         self._ideas_input.setMinimumHeight(80)
@@ -4403,19 +4400,19 @@ class NovelNewBookDialog(QDialog):
 
         btn_row = QHBoxLayout()
         btn_row.addStretch()
-        cancel_btn = QPushButton("取消")
+        cancel_btn = QPushButton(tr_ui("取消"))
         cancel_btn.setStyleSheet(
             "QPushButton{background:#21262d;color:#c9d1d9;border:1px solid #30363d;}"
             "QPushButton:hover{background:#30363d;}"
         )
         cancel_btn.clicked.connect(self.reject)
         btn_row.addWidget(cancel_btn)
-        ok_btn = QPushButton("创建")
+        ok_btn = QPushButton(tr_ui("创建"))
         ok_btn.clicked.connect(self.accept)
         btn_row.addWidget(ok_btn)
         lay.addLayout(btn_row)
 
-        footer_hint = QLabel("💡 创建后仅建立书籍骨架，不消耗 Token。在聊天窗口说出想法即可开始创作。")
+        footer_hint = QLabel(tr_ui("💡 创建后仅建立书籍骨架，不消耗 Token。在聊天窗口说出想法即可开始创作。"))
         footer_hint.setWordWrap(True)
         footer_hint.setStyleSheet("color:#484f58;font-size:9px;padding:2px;")
         lay.addWidget(footer_hint)
@@ -4491,7 +4488,7 @@ class ToolCallPanel(QWidget):
         diff_layout.setSpacing(4)
 
         diff_header = QHBoxLayout()
-        diff_title = QLabel("📝 文件变更")
+        diff_title = QLabel(tr_ui("📝 文件变更"))
         diff_title.setStyleSheet("color:#58a6ff;font-size:12px;font-weight:bold;")
         diff_header.addWidget(diff_title)
         diff_header.addStretch()
@@ -5029,7 +5026,7 @@ class MCPServersDialog(QDialog):
         self._probe_btn: QPushButton | None = None
         self._summary: QLabel | None = None
 
-        self.setWindowTitle("MCP 服务")
+        self.setWindowTitle(tr_ui('MCP 服务'))
         self.setMinimumWidth(660)
         self.setStyleSheet(
             "QDialog{background:#0d1117;}"
@@ -5061,14 +5058,14 @@ class MCPServersDialog(QDialog):
     def _build(self) -> None:
         layout = QVBoxLayout(self)
 
-        title = QLabel("MCP 服务（勾选后启用）")
+        title = QLabel(tr_ui("MCP 服务（勾选后启用）"))
         title.setStyleSheet("font-size:15px;font-weight:600;color:#e6edf3;")
         layout.addWidget(title)
 
         hint = QLabel(
-            "没勾选的服务不会启动进程、不会产生工具定义，因此不占 token。\n"
+            tr_ui("没勾选的服务不会启动进程、不会产生工具定义，因此不占 token。\n"
             "工具多的服务（如 GitHub 26 个工具 ≈ 4.3k tokens）默认延迟揭示："
-            "模型用 tool_search 搜到之后才展开；工具很少的会直接可见。"
+            "模型用 tool_search 搜到之后才展开；工具很少的会直接可见。")
         )
         hint.setWordWrap(True)
         hint.setStyleSheet("color:#8b949e;font-size:12px;")
@@ -5084,15 +5081,19 @@ class MCPServersDialog(QDialog):
             from gangge.layer4_tools.mcp_client import GLOBAL_CONFIG_PATH, PROJECT_CONFIG_REL
 
             empty = QLabel(
-                "还没有可用的 MCP 配置：\n"
-                f"  用户级（所有项目可用）: {GLOBAL_CONFIG_PATH}\n"
-                f"  项目级（仅本项目）    : {self._workspace / PROJECT_CONFIG_REL}\n\n"
-                "点下面的按钮会生成一份用户级模板（Blender / GitHub / memory，默认不启用），"
-                "之后就能在这里勾选。"
+                tr_ui(
+                    "还没有可用的 MCP 配置：\n"
+                    "  用户级（所有项目可用）: {user_path}\n"
+                    "  项目级（仅本项目）    : {project_path}\n\n"
+                    "点下面的按钮会生成一份用户级模板（Blender / GitHub / memory，默认不启用），"
+                    "之后就能在这里勾选。",
+                    user_path=GLOBAL_CONFIG_PATH,
+                    project_path=self._workspace / PROJECT_CONFIG_REL,
+                )
             )
             empty.setWordWrap(True)
             rows.addWidget(empty)
-            create = QPushButton("生成用户级模板")
+            create = QPushButton(tr_ui("生成用户级模板"))
             create.clicked.connect(self._create_template)
             rows.addWidget(create)
         else:
@@ -5121,7 +5122,7 @@ class MCPServersDialog(QDialog):
                 origin.setMinimumWidth(56)
                 row.addWidget(origin)
 
-                detail = QLabel("未测量（点“测试连接”可量出 token）")
+                detail = QLabel(tr_ui("未测量（点“测试连接”可量出 token）"))
                 detail.setStyleSheet("color:#8b949e;font-size:12px;")
                 self._details[name] = detail
                 row.addWidget(detail, 1)
@@ -5137,11 +5138,11 @@ class MCPServersDialog(QDialog):
         layout.addWidget(self._summary)
 
         buttons = QHBoxLayout()
-        all_btn = QPushButton("全选")
+        all_btn = QPushButton(tr_ui("全选"))
         all_btn.clicked.connect(lambda: self._set_all(True))
-        none_btn = QPushButton("全不选")
+        none_btn = QPushButton(tr_ui("全不选"))
         none_btn.clicked.connect(lambda: self._set_all(False))
-        self._probe_btn = QPushButton("测试连接")
+        self._probe_btn = QPushButton(tr_ui("测试连接"))
         self._probe_btn.clicked.connect(self._probe)
         buttons.addWidget(all_btn)
         buttons.addWidget(none_btn)
@@ -5217,13 +5218,12 @@ class MCPServersDialog(QDialog):
             for entry in templates:
                 upsert_server(entry, self._workspace, scope="global")
         except Exception as e:
-            QMessageBox.critical(self, "MCP 服务", f"写入失败：{e}")
+            QMessageBox.critical(self, tr_ui("MCP 服务"), tr_ui("写入失败：{e}", e=e))
             return
         QMessageBox.information(
             self,
-            "MCP 服务",
-            f"已生成用户级模板（全部未启用）：\n{GLOBAL_CONFIG_PATH}\n\n"
-            "按需修改 command / args / 凭据后，重新打开本窗口即可勾选。",
+            tr_ui("MCP 服务"),
+            tr_ui("已生成用户级模板（全部未启用）：\n{global_config_path}\n\n按需修改 command / args / 凭据后，重新打开本窗口即可勾选。", global_config_path=GLOBAL_CONFIG_PATH),
         )
         self.reject()
 
@@ -5235,12 +5235,12 @@ class MCPServersDialog(QDialog):
         selected = set(self.selected_names())
         targets = [e for e in self.servers if str(e.get("name")) in selected]
         if not targets:
-            QMessageBox.information(self, "MCP 服务", "先勾选要测试的服务。")
+            QMessageBox.information(self, tr_ui("MCP 服务"), tr_ui("先勾选要测试的服务。"))
             return
         for entry in targets:
             label = self._details.get(str(entry.get("name")))
             if label is not None:
-                label.setText("测试中…")
+                label.setText(tr_ui('测试中…'))
         if self._probe_btn is not None:
             self._probe_btn.setEnabled(False)
 
@@ -5262,7 +5262,7 @@ class MCPServersDialog(QDialog):
     def _on_failed(self, name: str, error: str) -> None:
         label = self._details.get(name)
         if label is not None:
-            label.setText(f"连接失败：{error}")
+            label.setText(tr_ui('连接失败：{error}', error=error))
 
     def _on_probe_done(self) -> None:
         self._worker = None
@@ -5282,7 +5282,7 @@ class MCPServersDialog(QDialog):
         try:
             save_selection(self._workspace, states)
         except Exception as e:
-            QMessageBox.critical(self, "MCP 服务", f"写入失败：{e}")
+            QMessageBox.critical(self, tr_ui("MCP 服务"), tr_ui("写入失败：{e}", e=e))
             return
         # 配置文件是唯一真源：清掉可能残留的会话级变量，避免"改了却没生效"
         os.environ.pop("GANGGE_MCP_SERVERS", None)
@@ -5626,10 +5626,10 @@ class ExperimentalPanel(QWidget):
         title.setStyleSheet("color:#f0f6fc;font-size:12px;font-weight:bold;padding:6px 8px;background:#161b22;")
         header.addWidget(title)
         header.addStretch()
-        self._round_label = QLabel("0 轮")
+        self._round_label = QLabel(tr_ui("0 轮"))
         self._round_label.setStyleSheet("color:#8b949e;font-size:11px;padding:6px 8px;background:#161b22;")
         header.addWidget(self._round_label)
-        clear_btn = QPushButton("清空")
+        clear_btn = QPushButton(tr_ui("清空"))
         clear_btn.setStyleSheet(
             "QPushButton{background:#21262d;border:1px solid #30363d;border-radius:4px;"
             "color:#8b949e;font-size:11px;padding:2px 8px;}"
@@ -5662,7 +5662,7 @@ class ExperimentalPanel(QWidget):
         # 3. Context 压缩率
         self._compress_text = QTextBrowser()
         self._compress_text.setStyleSheet(self._mono_style())
-        self._tabs.addTab(self._compress_text, "压缩")
+        self._tabs.addTab(self._compress_text, tr_ui("压缩"))
 
         # 4. Token Flow
         self._token_table = QTableWidget(0, 5)
@@ -5686,7 +5686,7 @@ class ExperimentalPanel(QWidget):
         # 6. Agent 调用图
         self._graph_text = QTextBrowser()
         self._graph_text.setStyleSheet(self._mono_style())
-        self._tabs.addTab(self._graph_text, "调用图")
+        self._tabs.addTab(self._graph_text, tr_ui("调用图"))
 
         # 7. 任务列表（TodoWrite 实时镜像）
         #    TodoState 是进程内全局单例，工具写入、loop 读取、这里只读，
@@ -5696,7 +5696,7 @@ class ExperimentalPanel(QWidget):
         todo_lay.setContentsMargins(6, 6, 6, 6)
         todo_lay.setSpacing(4)
 
-        self._todo_stat = QLabel("还没有任务列表 — 模型尚未调用 TodoWrite")
+        self._todo_stat = QLabel(tr_ui("还没有任务列表 — 模型尚未调用 TodoWrite"))
         self._todo_stat.setStyleSheet("color:#8b949e;font-size:11px;")
         self._todo_stat.setWordWrap(True)
         todo_lay.addWidget(self._todo_stat)
@@ -5723,10 +5723,10 @@ class ExperimentalPanel(QWidget):
         self._todo_raw = QTextBrowser()
         self._todo_raw.setStyleSheet(self._mono_style())
         self._todo_raw.setMinimumHeight(110)
-        self._todo_raw.setToolTip("模型每轮实际看到的任务清单（与注入 system 的文本一致）")
+        self._todo_raw.setToolTip(tr_ui("模型每轮实际看到的任务清单（与注入 system 的文本一致）"))
         todo_lay.addWidget(self._todo_raw, 2)
 
-        self._tabs.addTab(todo_tab, "任务")
+        self._tabs.addTab(todo_tab, tr_ui("任务"))
 
         layout.addWidget(self._tabs)
 
@@ -5777,7 +5777,7 @@ class ExperimentalPanel(QWidget):
         self._token_table.setRowCount(0)
         self._attention_text.clear()
         self._graph_text.clear()
-        self._round_label.setText("0 轮")
+        self._round_label.setText(tr_ui("0 轮"))
         # 只重置渲染快照（任务本身属于模型状态，不随"清空"丢掉）
         self._todo_snapshot = ""
         self._todo_raw_text = ""
@@ -5833,12 +5833,19 @@ class ExperimentalPanel(QWidget):
 
         if todos:
             self._todo_stat.setText(
-                f"共 {len(todos)} 个 · ✅ 已完成 {done} · ▶ 进行中 {doing} · "
-                f"⬜ 待办 {len(todos) - done - doing}　更新于 "
-                f"{datetime.now().strftime('%H:%M:%S')}"
+                tr_ui(
+                    "共 {n} 个 · ✅ 已完成 {done} · ▶ 进行中 {doing} · ⬜ 待办 "
+                    "{remain}　更新于 "
+                    "{time}",
+                    n=len(todos),
+                    done=done,
+                    doing=doing,
+                    remain=len(todos) - done - doing,
+                    time=datetime.now().strftime('%H:%M:%S'),
+                )
             )
         else:
-            self._todo_stat.setText("还没有任务列表 — 模型尚未调用 TodoWrite")
+            self._todo_stat.setText(tr_ui("还没有任务列表 — 模型尚未调用 TodoWrite"))
 
         self._todo_hint.setText("　".join(self._todo_quality_warnings(todos, done, doing)))
         self._todo_raw.setPlainText(injection or "（模型尚未写入任务，无注入文本）")
@@ -5872,7 +5879,7 @@ class ExperimentalPanel(QWidget):
           tool_calls_this_round, model, compression_before, compression_after, compressed
         """
         self._metrics_history.append(data)
-        self._round_label.setText(f"{len(self._metrics_history)} 轮")
+        self._round_label.setText(tr_ui("{n} 轮", n=len(self._metrics_history)))
 
         # Compression event?
         if data.get("compressed"):
@@ -6085,7 +6092,7 @@ class ThinkingWindow(QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("🧠 实时思考")
+        self.setWindowTitle(tr_ui('🧠 实时思考'))
         self.resize(660, 500)
         self.setStyleSheet("QDialog{background:#0d1117;}")
 
@@ -6094,17 +6101,17 @@ class ThinkingWindow(QDialog):
         lay.setSpacing(6)
 
         bar = QHBoxLayout()
-        self._count_label = QLabel("0 字")
+        self._count_label = QLabel(tr_ui("0 字"))
         self._count_label.setStyleSheet("color:#8b949e;font-size:11px;")
         bar.addWidget(self._count_label)
         bar.addStretch()
 
-        self._follow_cb = QCheckBox("跟随最新")
+        self._follow_cb = QCheckBox(tr_ui("跟随最新"))
         self._follow_cb.setChecked(True)
         self._follow_cb.setStyleSheet("QCheckBox{color:#8b949e;font-size:11px;}")
         bar.addWidget(self._follow_cb)
 
-        clear_btn = QPushButton("清空")
+        clear_btn = QPushButton(tr_ui("清空"))
         clear_btn.setStyleSheet(
             "QPushButton{background:#21262d;border:1px solid #30363d;border-radius:4px;"
             "color:#8b949e;font-size:11px;padding:2px 10px;}"
@@ -6128,7 +6135,7 @@ class ThinkingWindow(QDialog):
         if not text:
             return
         self._chars += len(text)
-        self._count_label.setText(f"{self._chars} 字")
+        self._count_label.setText(tr_ui("{chars} 字", chars=self._chars))
         self._view.moveCursor(QTextCursor.MoveOperation.End)
         self._view.insertPlainText(text)
         if self._follow_cb.isChecked():
@@ -6138,7 +6145,7 @@ class ThinkingWindow(QDialog):
     def clear(self) -> None:
         self._view.clear()
         self._chars = 0
-        self._count_label.setText("0 字")
+        self._count_label.setText(tr_ui("0 字"))
 
     def closeEvent(self, event):
         self.closed.emit()
@@ -6238,7 +6245,7 @@ class GanggeDesktop(QMainWindow):
         a.triggered.connect(self._browse_workspace)
         tm.addAction(a)
         tm.addSeparator()
-        a = QAction("MCP 服务(M)…", self)
+        a = QAction(tr_ui("MCP 服务(M)…"), self)
         a.setShortcut(QKeySequence("Ctrl+M"))
         a.triggered.connect(self._open_mcp_dialog)
         tm.addAction(a)
@@ -6263,7 +6270,7 @@ class GanggeDesktop(QMainWindow):
         self._model_combo.hide()
 
         self._base_url_input = QLineEdit(self)
-        self._base_url_input.setPlaceholderText("API Base URL (如需要)")
+        self._base_url_input.setPlaceholderText(tr_ui("API Base URL (如需要)"))
         self._base_url_input.hide()
 
         self._max_rounds_spin = QSpinBox(self)
@@ -6290,14 +6297,14 @@ class GanggeDesktop(QMainWindow):
         self._git_commit_cb.hide()
 
         self._lang_combo = QComboBox(self)
-        self._lang_combo.addItem("中文", "zh")
+        self._lang_combo.addItem(tr_ui("中文"), "zh")
         self._lang_combo.addItem("English", "en")
         self._lang_combo.hide()
 
         self._plan_mode_cb = QCheckBox(_t("cb_plan_mode"), self)
         self._plan_mode_cb.hide()
 
-        self._thinking_mode_cb = QCheckBox("思考模式", self)
+        self._thinking_mode_cb = QCheckBox(tr_ui("思考模式"), self)
         self._thinking_mode_cb.hide()
 
         self._thinking_level_combo = QComboBox(self)
@@ -6305,7 +6312,7 @@ class GanggeDesktop(QMainWindow):
             self._thinking_level_combo.addItem(_lv_label, _lv)
         self._thinking_level_combo.hide()
 
-        self._mm_enable_cb = QCheckBox("启用多模态模型", self)
+        self._mm_enable_cb = QCheckBox(tr_ui("启用多模态模型"), self)
         self._mm_enable_cb.hide()
 
         self._mm_provider_combo = QComboBox(self)
@@ -6332,12 +6339,12 @@ class GanggeDesktop(QMainWindow):
         self._extra_prompt.hide()
 
         # ── Qoder CLI 委派（综合型外部工具）──
-        self._qoder_enable_cb = QCheckBox("启用 Qoder CLI 委派", self)
+        self._qoder_enable_cb = QCheckBox(tr_ui("启用 Qoder CLI 委派"), self)
         self._qoder_enable_cb.setChecked(True)
         self._qoder_enable_cb.hide()
 
         self._qoder_exe_input = QLineEdit(self)
-        self._qoder_exe_input.setPlaceholderText("留空自动探测（qodercli / qoder）")
+        self._qoder_exe_input.setPlaceholderText(tr_ui("留空自动探测（qodercli / qoder）"))
         self._qoder_exe_input.hide()
 
         self._qoder_model_combo = QComboBox(self)
@@ -6360,13 +6367,13 @@ class GanggeDesktop(QMainWindow):
         self._web_key_input = QLineEdit(self)
         self._web_key_input.setEchoMode(QLineEdit.EchoMode.Password)
         self._web_key_input.setText(os.environ.get("WEB_SEARCH_API_KEY", ""))
-        self._web_key_input.setPlaceholderText("留空 = 复用 DEEPSEEK_API_KEY")
+        self._web_key_input.setPlaceholderText(tr_ui("留空 = 复用 DEEPSEEK_API_KEY"))
         self._web_key_input.hide()
 
         self._web_backend_combo = QComboBox(self)
-        self._web_backend_combo.addItem("自动（有 Key 就走官方接口）", "auto")
-        self._web_backend_combo.addItem("只用官方接口", "deepseek")
-        self._web_backend_combo.addItem("只用免费通道", "free")
+        self._web_backend_combo.addItem(tr_ui("自动（有 Key 就走官方接口）"), "auto")
+        self._web_backend_combo.addItem(tr_ui("只用官方接口"), "deepseek")
+        self._web_backend_combo.addItem(tr_ui("只用免费通道"), "free")
         _web_backend_now = (os.environ.get("WEB_SEARCH_BACKEND") or "auto").strip().lower()
         self._web_backend_combo.setCurrentIndex(
             max(0, self._web_backend_combo.findData(_web_backend_now))
@@ -6535,19 +6542,19 @@ class GanggeDesktop(QMainWindow):
         self._file_browser.file_selected.connect(self._on_file_selected)
         self._file_browser.file_activated.connect(self._on_file_activated)
         fl.addWidget(self._file_browser)
-        sidebar_tabs.addTab(files_tab, "📂 文件")
+        sidebar_tabs.addTab(files_tab, tr_ui('📂 文件'))
 
         # ── Source control tab（版本管理）──
         self._sc_panel = SourceControlPanel()
         self._sc_panel.status_changed.connect(self._on_sc_status)
         self._sc_panel.notify.connect(self._on_sc_notify)
         self._sc_panel.push_requested.connect(self._git_push)
-        sidebar_tabs.addTab(self._sc_panel, "🔀 版本")
+        sidebar_tabs.addTab(self._sc_panel, tr_ui('🔀 版本'))
 
         # ── Novel tab ──
         self._novel_sidebar = NovelSidebarPanel()
         self._novel_sidebar.novel_action.connect(self._on_novel_action)
-        sidebar_tabs.addTab(self._novel_sidebar, "📖 小说")
+        sidebar_tabs.addTab(self._novel_sidebar, tr_ui('📖 小说'))
 
         sl.addWidget(sidebar_tabs)
 
@@ -6599,7 +6606,7 @@ class GanggeDesktop(QMainWindow):
         input_lay = QHBoxLayout()
         input_lay.setSpacing(8)
 
-        self._attach_btn = QPushButton("📎 附件")
+        self._attach_btn = QPushButton(tr_ui("📎 附件"))
         self._attach_btn.setToolTip(_t("tip_attach"))
         self._attach_btn.setFixedSize(80, 36)
         self._attach_btn.setStyleSheet(
@@ -6611,8 +6618,8 @@ class GanggeDesktop(QMainWindow):
 
         # 左侧竖排：附件在上、技能在下（技能 = 常用工作流，点一下把提示词填进输入框）
         self._skill_btn = QToolButton()
-        self._skill_btn.setText("⚡ 技能")
-        self._skill_btn.setToolTip("选择常用工作流：视频出片 / 开发 / 通用")
+        self._skill_btn.setText(tr_ui("⚡ 技能"))
+        self._skill_btn.setToolTip(tr_ui("选择常用工作流：视频出片 / 开发 / 通用"))
         self._skill_btn.setFixedSize(80, 26)
         self._skill_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self._skill_btn.setStyleSheet(
@@ -6667,8 +6674,8 @@ class GanggeDesktop(QMainWindow):
         btn_col.addWidget(self._batch_btn)
 
         # 实时思考入口：默认不出声，点开才开窗接收增量
-        self._think_btn = QPushButton("🧠 思考")
-        self._think_btn.setToolTip("实时查看模型思考过程（独立窗口，关掉即停止渲染）")
+        self._think_btn = QPushButton(tr_ui("🧠 思考"))
+        self._think_btn.setToolTip(tr_ui("实时查看模型思考过程（独立窗口，关掉即停止渲染）"))
         self._think_btn.setFixedHeight(28)
         self._think_btn.setStyleSheet(
             "QPushButton{background:#21262d;border:1px solid #30363d;border-radius:4px;"
@@ -6768,7 +6775,7 @@ class GanggeDesktop(QMainWindow):
 
         # ── Skill effect tab（点了技能先看效果，再决定要不要改提示词） ──
         self._skill_effect = SkillEffectPanel()
-        right_tabs.addTab(self._skill_effect, "✨ 效果")
+        right_tabs.addTab(self._skill_effect, tr_ui('✨ 效果'))
 
         # ── Tool Calls tab ──
         tool_tab = QWidget()
@@ -6781,11 +6788,11 @@ class GanggeDesktop(QMainWindow):
         # ── Novel tab ──
         self._novel_right = NovelRightPanel()
         self._novel_right.novel_action.connect(self._on_novel_action)
-        right_tabs.addTab(self._novel_right, "📖 小说")
+        right_tabs.addTab(self._novel_right, tr_ui('📖 小说'))
 
         # ── Experimental Mode tab ──
         self._experimental_panel = ExperimentalPanel()
-        right_tabs.addTab(self._experimental_panel, "🔬 实验")
+        right_tabs.addTab(self._experimental_panel, tr_ui('🔬 实验'))
 
         self._right_tabs = right_tabs
         right_lay.addWidget(right_tabs)
@@ -6854,7 +6861,7 @@ class GanggeDesktop(QMainWindow):
         form.setSpacing(16)
 
         # ── LLM ──
-        llm_g = QGroupBox("LLM 配置")
+        llm_g = QGroupBox(tr_ui("LLM 配置"))
         llm_g.setStyleSheet(
             "QGroupBox{font-size:13px;font-weight:600;color:#58a6ff;border:1px solid #30363d;"
             "border-radius:8px;margin-top:16px;padding:16px 12px 12px;}"
@@ -6877,7 +6884,7 @@ class GanggeDesktop(QMainWindow):
         lf.addRow(_t("settings_model"), _model)
 
         _base_url = QLineEdit()
-        _base_url.setPlaceholderText("API Base URL (如需要)")
+        _base_url.setPlaceholderText(tr_ui('API Base URL (如需要)'))
         _base_url.setText(self._base_url_input.text())
         lf.addRow(_t("settings_base_url"), _base_url)
 
@@ -6889,9 +6896,9 @@ class GanggeDesktop(QMainWindow):
         )
         lf.addRow("", _show_key)
 
-        _thinking_mode = QCheckBox("🧠 思考模式 (Reasoning)")
+        _thinking_mode = QCheckBox(tr_ui("🧠 思考模式 (Reasoning)"))
         _thinking_mode.setChecked(self._thinking_mode_cb.isChecked())
-        _thinking_mode.setToolTip("启用后使用推理模型（如 DeepSeek-R1 / OpenAI o1），响应更慢但推理更强")
+        _thinking_mode.setToolTip(tr_ui('启用后使用推理模型（如 DeepSeek-R1 / OpenAI o1），响应更慢但推理更强'))
         lf.addRow("", _thinking_mode)
 
         _thinking_level = QComboBox()
@@ -6899,7 +6906,7 @@ class GanggeDesktop(QMainWindow):
             _thinking_level.addItem(_lv_label, _lv)
         _lv_idx = _thinking_level.findData(self._thinking_level_combo.currentData())
         _thinking_level.setCurrentIndex(max(0, _lv_idx))
-        _thinking_level.setToolTip("该档位只在支持思考参数的厂商/模型上生效，其余厂商直接忽略")
+        _thinking_level.setToolTip(tr_ui('该档位只在支持思考参数的厂商/模型上生效，其余厂商直接忽略'))
         _think_note = QLabel("")
         _think_note.setWordWrap(True)
         _think_note.setStyleSheet("color:#8b949e;font-size:11px;")
@@ -6928,13 +6935,13 @@ class GanggeDesktop(QMainWindow):
         form.addWidget(llm_g)
 
         # ── Multimodal LLM ──
-        mm_g = QGroupBox("多模态模型 (图片识别)")
+        mm_g = QGroupBox(tr_ui("多模态模型 (图片识别)"))
         mm_g.setStyleSheet(llm_g.styleSheet())
         mm_lay = QFormLayout(mm_g)
         mm_lay.setSpacing(8)
-        mm_lay.addRow(QLabel("主模型不支持图片时自动切换到此模型"))
+        mm_lay.addRow(QLabel(tr_ui("主模型不支持图片时自动切换到此模型")))
 
-        _mm_enable = QCheckBox("启用独立多模态模型")
+        _mm_enable = QCheckBox(tr_ui("启用独立多模态模型"))
         _mm_enable.setChecked(self._mm_enable_cb.isChecked())
         mm_lay.addRow("", _mm_enable)
 
@@ -6948,7 +6955,7 @@ class GanggeDesktop(QMainWindow):
 
         _mm_api_key = QLineEdit()
         _mm_api_key.setEchoMode(QLineEdit.EchoMode.Password)
-        _mm_api_key.setPlaceholderText("API Key (留空则复用主模型 Key)")
+        _mm_api_key.setPlaceholderText(tr_ui('API Key (留空则复用主模型 Key)'))
         _mm_api_key.setText(self._mm_api_key_input.text())
         mm_lay.addRow("API Key", _mm_api_key)
 
@@ -6961,7 +6968,7 @@ class GanggeDesktop(QMainWindow):
         mm_lay.addRow("模型", _mm_model)
 
         _mm_base_url = QLineEdit()
-        _mm_base_url.setPlaceholderText("Base URL（可选，默认使用 Provider 地址）")
+        _mm_base_url.setPlaceholderText(tr_ui('Base URL（可选，默认使用 Provider 地址）'))
         _mm_base_url.setText(self._mm_base_url_input.text())
         mm_lay.addRow("Base URL", _mm_base_url)
         # 切换 Provider 时，联动更新模型列表与 Base URL
@@ -6992,18 +6999,18 @@ class GanggeDesktop(QMainWindow):
         form.addWidget(mm_g)
 
         # ── Qoder CLI 委派 ──
-        qd_g = QGroupBox("Qoder CLI 委派（外包整活给外部 CLI，省上下文）")
+        qd_g = QGroupBox(tr_ui("Qoder CLI 委派（外包整活给外部 CLI，省上下文）"))
         qd_g.setStyleSheet(llm_g.styleSheet())
         qf = QFormLayout(qd_g)
         qf.setSpacing(8)
-        qf.addRow(QLabel("一次调用 = 一个可验证闭环；模型/强度/权限决定它能做多深"))
+        qf.addRow(QLabel(tr_ui("一次调用 = 一个可验证闭环；模型/强度/权限决定它能做多深")))
 
-        _qd_enable = QCheckBox("启用 qoder_delegate 工具")
+        _qd_enable = QCheckBox(tr_ui("启用 qoder_delegate 工具"))
         _qd_enable.setChecked(self._qoder_enable_cb.isChecked())
         qf.addRow("", _qd_enable)
 
         _qd_exe = QLineEdit()
-        _qd_exe.setPlaceholderText("留空自动探测 qodercli / qoder")
+        _qd_exe.setPlaceholderText(tr_ui('留空自动探测 qodercli / qoder'))
         _qd_exe.setText(self._qoder_exe_input.text())
         qf.addRow("可执行文件", _qd_exe)
 
@@ -7034,8 +7041,8 @@ class GanggeDesktop(QMainWindow):
         _qd_perm.setCurrentIndex(max(0, _qd_perm.findData(self._qoder_perm_combo.currentData())))
         qf.addRow("权限", _qd_perm)
 
-        _qd_detect = QPushButton("检测 CLI")
-        _qd_detect.setToolTip("运行 qodercli --version，确认已安装且可用")
+        _qd_detect = QPushButton(tr_ui("检测 CLI"))
+        _qd_detect.setToolTip(tr_ui('运行 qodercli --version，确认已安装且可用'))
 
         def _on_qd_detect():
             from gangge.layer4_tools.qoder_cli import list_models, probe_version
@@ -7043,7 +7050,7 @@ class GanggeDesktop(QMainWindow):
             exe_path = _qd_exe.text().strip()
             ok, detail = probe_version(exe_path, timeout_s=10)
             if not ok:
-                QMessageBox.warning(dlg, "Qoder CLI", f"不可用：{detail}")
+                QMessageBox.warning(dlg, "Qoder CLI", tr_ui("不可用：{detail}", detail=detail))
                 return
             ok_models, models = list_models(exe_path, timeout_s=20)
             if ok_models and isinstance(models, list):
@@ -7051,13 +7058,17 @@ class GanggeDesktop(QMainWindow):
                 self._apply_qoder_models(models, extra_combo=_qd_model)
                 QMessageBox.information(
                     dlg, "Qoder CLI",
-                    f"可用：{detail}\n登录正常，可用模型 {len(models)} 个（已刷新下拉框）：\n"
-                    + "、".join(models),
+                    tr_ui(
+                        "可用：{detail}\n登录正常，可用模型 {n} 个（已刷新下拉框）：\n",
+                        detail=detail,
+                        n=len(models),
+                    )
+                    + tr_ui("、").join(models),
                 )
             else:
                 QMessageBox.warning(
                     dlg, "Qoder CLI",
-                    f"CLI 可用（{detail}），但取模型列表失败：{models}",
+                    tr_ui("CLI 可用（{detail}），但取模型列表失败：{models}", detail=detail, models=models),
                 )
 
         _qd_detect.clicked.connect(_on_qd_detect)
@@ -7066,15 +7077,15 @@ class GanggeDesktop(QMainWindow):
         form.addWidget(qd_g)
 
         # ── 联网搜索 ──
-        web_g = QGroupBox("联网搜索（web_search / web_fetch）")
+        web_g = QGroupBox(tr_ui("联网搜索（web_search / web_fetch）"))
         web_g.setStyleSheet(llm_g.styleSheet())
         wf = QFormLayout(web_g)
         wf.setSpacing(8)
-        wf.addRow(QLabel("主模型用 DeepSeek 时无需填写，会自动复用它的 Key"))
+        wf.addRow(QLabel(tr_ui("主模型用 DeepSeek 时无需填写，会自动复用它的 Key")))
 
         _web_key = QLineEdit()
         _web_key.setEchoMode(QLineEdit.EchoMode.Password)
-        _web_key.setPlaceholderText("留空 = 复用 DEEPSEEK_API_KEY；都没有则走免费通道")
+        _web_key.setPlaceholderText(tr_ui('留空 = 复用 DEEPSEEK_API_KEY；都没有则走免费通道'))
         _web_key.setText(self._web_key_input.text())
         wf.addRow("搜索 Key", _web_key)
 
@@ -7089,14 +7100,14 @@ class GanggeDesktop(QMainWindow):
         )
         wf.addRow("通道", _web_backend)
 
-        _web_test = QPushButton("测试 Key")
+        _web_test = QPushButton(tr_ui("测试 Key"))
 
         def _on_web_test():
             key = (_web_key.text().strip() or os.environ.get("DEEPSEEK_API_KEY", "")).strip()
             if not key:
                 QMessageBox.warning(
-                    dlg, "联网搜索",
-                    "还没有 Key：填一个，或者把主模型切到 DeepSeek（会自动复用）。",
+                    dlg, tr_ui("联网搜索"),
+                    tr_ui("还没有 Key：填一个，或者把主模型切到 DeepSeek（会自动复用）。"),
                 )
                 return
             try:
@@ -7116,32 +7127,32 @@ class GanggeDesktop(QMainWindow):
                 with urllib.request.urlopen(req, timeout=15) as resp:
                     data = _json.loads(resp.read().decode())
                 QMessageBox.information(
-                    dlg, "联网搜索",
-                    f"连接正常，返回 {len(data.get('results') or [])} 条结果。",
+                    dlg, tr_ui("联网搜索"),
+                    tr_ui("连接正常，返回 {n} 条结果。", n=len(data.get('results') or [])),
                 )
             except urllib.error.HTTPError as e:
                 QMessageBox.warning(
-                    dlg, "联网搜索",
-                    f"Key 已送到，但接口返回 HTTP {e.code}。\n401 = Key 无效，402 = 余额不足。",
+                    dlg, tr_ui("联网搜索"),
+                    tr_ui("Key 已送到，但接口返回 HTTP {code}。\n401 = Key 无效，402 = 余额不足。", code=e.code),
                 )
             except Exception as e:  # noqa: BLE001 - 测不通就把原因说清楚
-                QMessageBox.warning(dlg, "联网搜索", f"连不上：{e}")
+                QMessageBox.warning(dlg, tr_ui("联网搜索"), tr_ui("连不上：{e}", e=e))
 
         _web_test.clicked.connect(_on_web_test)
         wf.addRow("", _web_test)
         form.addWidget(web_g)
 
         # ── 上下文 / 输出上限 ──
-        ctx_g = QGroupBox("上下文与输出（决定长任务能记多久）")
+        ctx_g = QGroupBox(tr_ui("上下文与输出（决定长任务能记多久）"))
         ctx_g.setStyleSheet(llm_g.styleSheet())
         cf = QFormLayout(ctx_g)
         cf.setSpacing(6)
 
         _preset = QComboBox()
-        _preset.addItem("自定义（手动调下面四项）", None)
+        _preset.addItem(tr_ui('自定义（手动调下面四项）'), None)
         for _label, _values in CTX_PRESETS:
             _preset.addItem(_label, _values)
-        _preset.setToolTip("按模型能力一键填好下面四项；选完还能继续手改")
+        _preset.setToolTip(tr_ui('按模型能力一键填好下面四项；选完还能继续手改'))
         cf.addRow("预设", _preset)
 
         _ctx = QComboBox()
@@ -7149,7 +7160,7 @@ class GanggeDesktop(QMainWindow):
         for _v in (131_072, 204_800, 262_144, 307_200, 524_288, 1_048_576):
             _ctx.addItem(_format_token_count(_v), _v)
         _ctx.setCurrentText(_format_token_count(self._ctx_window_tokens()))
-        _ctx.setToolTip("模型上下文窗口。本地模型会自动识别真实窗口；手动填写的非默认值优先生效。")
+        _ctx.setToolTip(tr_ui('模型上下文窗口。本地模型会自动识别真实窗口；手动填写的非默认值优先生效。'))
         cf.addRow("上下文窗口 (tokens)", _ctx)
 
         _out = QComboBox()
@@ -7157,20 +7168,20 @@ class GanggeDesktop(QMainWindow):
         for _v in (8_192, 16_384, 32_768, 65_536, 131_072):
             _out.addItem(_format_token_count(_v), _v)
         _out.setCurrentText(_format_token_count(self._max_output_tokens()))
-        _out.setToolTip("单次回复最多输出多少 token（思考型模型的思考也算在内）。")
+        _out.setToolTip(tr_ui('单次回复最多输出多少 token（思考型模型的思考也算在内）。'))
         cf.addRow("单次输出上限 (tokens)", _out)
 
         _hist = QSpinBox()
         _hist.setRange(1, 200)
         _hist.setValue(self._history_rounds())
-        _hist.setToolTip("滑动窗口：只保留最近 N 轮对话，更早的直接丢弃。")
+        _hist.setToolTip(tr_ui('滑动窗口：只保留最近 N 轮对话，更早的直接丢弃。'))
         cf.addRow("保留最近 N 轮对话", _hist)
 
         _trunc = QSpinBox()
         _trunc.setRange(500, 400_000)
         _trunc.setSingleStep(1000)
         _trunc.setValue(self._tool_result_chars())
-        _trunc.setToolTip("单条工具输出最多保留多少字符（超出会截掉中间、保留头尾）。")
+        _trunc.setToolTip(tr_ui('单条工具输出最多保留多少字符（超出会截掉中间、保留头尾）。'))
         cf.addRow("工具输出截断 (字符)", _trunc)
 
         def _apply_ctx_preset(_index: int) -> None:
@@ -7185,14 +7196,14 @@ class GanggeDesktop(QMainWindow):
 
         _preset.currentIndexChanged.connect(_apply_ctx_preset)
 
-        _ctx_hint = QLabel("窗口写大只是更晚触发压缩，不会让模型变强；写小了会频繁压缩、丢上下文。")
+        _ctx_hint = QLabel(tr_ui("窗口写大只是更晚触发压缩，不会让模型变强；写小了会频繁压缩、丢上下文。"))
         _ctx_hint.setWordWrap(True)
         cf.addRow("", _ctx_hint)
         form.addWidget(ctx_g)
 
         # ── 模型定价 ──
         # 内置价是手抄官方文档的表，新模型和调价必然对不上，所以留个口子自己填。
-        pr_g = QGroupBox("模型定价（每千 token = 官方每百万价 ÷ 1000）")
+        pr_g = QGroupBox(tr_ui("模型定价（每千 token = 官方每百万价 ÷ 1000）"))
         pr_g.setStyleSheet(llm_g.styleSheet())
         pf = QFormLayout(pr_g)
         pf.setSpacing(6)
@@ -7242,7 +7253,7 @@ class GanggeDesktop(QMainWindow):
         _pr_builtin_label.setStyleSheet("color:#8b949e;font-size:11px;")
         pf.addRow("内置价", _pr_builtin_label)
 
-        _pr_use = QCheckBox("使用自定义价（不勾则回到上面的内置价）")
+        _pr_use = QCheckBox(tr_ui("使用自定义价（不勾则回到上面的内置价）"))
         _pr_use.setChecked(bool(_pr_custom))
         pf.addRow("", _pr_use)
 
@@ -7257,13 +7268,13 @@ class GanggeDesktop(QMainWindow):
         _pr_in = _pr_spin(
             _pr_custom.get("input_cny", _pr_custom.get("input_usd", _pr_bval("input_cny", "input_usd")))
         )
-        _pr_in.setToolTip("每千 token 的输入价。本地模型填 0。")
+        _pr_in.setToolTip(tr_ui('每千 token 的输入价。本地模型填 0。'))
         pf.addRow("输入价 / 千 tok", _pr_in)
 
         _pr_out = _pr_spin(
             _pr_custom.get("output_cny", _pr_custom.get("output_usd", _pr_bval("output_cny", "output_usd")))
         )
-        _pr_out.setToolTip("每千 token 的输出价。")
+        _pr_out.setToolTip(tr_ui('每千 token 的输出价。'))
         pf.addRow("输出价 / 千 tok", _pr_out)
 
         _pr_cached = _pr_spin(
@@ -7273,13 +7284,12 @@ class GanggeDesktop(QMainWindow):
             )
         )
         _pr_cached.setToolTip(
-            "命中缓存的输入单价。填 0 表示不单独指定，按输入价的比例折算"
-            "（DeepSeek 1/50、Anthropic 1/10、OpenAI 1/2）。"
+            tr_ui('命中缓存的输入单价。填 0 表示不单独指定，按输入价的比例折算（DeepSeek 1/50、Anthropic 1/10、OpenAI 1/2）。')
         )
         pf.addRow("缓存命中价 / 千 tok", _pr_cached)
 
-        _pr_fill = QPushButton("回填内置价")
-        _pr_fill.setToolTip("把内置表的价填进上面三个框，再点保存就只覆盖内置价，不用自己算")
+        _pr_fill = QPushButton(tr_ui("回填内置价"))
+        _pr_fill.setToolTip(tr_ui('把内置表的价填进上面三个框，再点保存就只覆盖内置价，不用自己算'))
         _pr_fill.setStyleSheet(
             "QPushButton{background:#21262d;color:#c9d1d9;border:1px solid #30363d;"
             "border-radius:6px;padding:5px 12px;font-size:12px;}"
@@ -7289,7 +7299,7 @@ class GanggeDesktop(QMainWindow):
 
         def _pr_fill_builtin() -> None:
             if not _pr_builtin:
-                QMessageBox.information(dlg, "模型定价", "内置表里没有这个模型，只能手填。")
+                QMessageBox.information(dlg, tr_ui("模型定价"), tr_ui("内置表里没有这个模型，只能手填。"))
                 return
             _pr_use.setChecked(True)
             _pr_in.setValue(_pr_bval("input_cny", "input_usd"))
@@ -7299,7 +7309,7 @@ class GanggeDesktop(QMainWindow):
         _pr_fill.clicked.connect(_pr_fill_builtin)
         pf.addRow("", _pr_fill)
 
-        _pr_hint = QLabel(f"写到 {pricing_file_path()}，保存后立即生效，不用重启。")
+        _pr_hint = QLabel(tr_ui("写到 {path}，保存后立即生效，不用重启。", path=pricing_file_path()))
         _pr_hint.setWordWrap(True)
         _pr_hint.setStyleSheet("color:#8b949e;font-size:11px;")
         pf.addRow("", _pr_hint)
@@ -7344,7 +7354,7 @@ class GanggeDesktop(QMainWindow):
         af.addRow("", _plan_mode)
 
         _lang = QComboBox()
-        _lang.addItem("中文", "zh")
+        _lang.addItem(tr_ui('中文'), "zh")
         _lang.addItem("English", "en")
         current_lang = get_language()
         idx = _lang.findData(current_lang)
@@ -7481,7 +7491,7 @@ class GanggeDesktop(QMainWindow):
                 else:
                     remove_model_price(_pr_provider, _pr_model)
             except Exception as _pr_exc:  # noqa: BLE001 - 定价写不进去不该丢掉其它设置
-                QMessageBox.warning(dlg, "模型定价", f"保存定价失败：{_pr_exc}")
+                QMessageBox.warning(dlg, tr_ui("模型定价"), tr_ui("保存定价失败：{pr_exc}", pr_exc=_pr_exc))
             # Save multimodal settings
             self._settings.setValue("mm_enable", _mm_enable.isChecked())
             self._settings.setValue("mm_provider", _mm_provider.currentData())
@@ -7523,7 +7533,7 @@ class GanggeDesktop(QMainWindow):
                 set_language(new_lang)
                 QMessageBox.information(
                     dlg, _t("settings_heading"),
-                    "语言已切换，重启应用后完全生效。\nLanguage changed. Restart to apply fully."
+                    tr_ui("语言已切换，重启应用后完全生效。\nLanguage changed. Restart to apply fully.")
                 )
 
     def _sync_env_file(self):
@@ -7645,9 +7655,9 @@ class GanggeDesktop(QMainWindow):
         # 新建会话时先决定用哪个项目文件夹，绝不复用旧项目当默认（想复用可以显式选）
         cur_ws = self._ws_input.text().strip()
         box = QMessageBox(self)
-        box.setWindowTitle("新建会话")
+        box.setWindowTitle(tr_ui('新建会话'))
         box.setIcon(QMessageBox.Icon.Question)
-        box.setText("这个会话在哪个项目文件夹里工作？")
+        box.setText(tr_ui('这个会话在哪个项目文件夹里工作？'))
         box.setInformativeText(
             f"当前项目：{cur_ws or '（未选择）'}\n"
             "「新建项目文件夹」会在 gangge_projects 下创建一个全新的项目目录。"
@@ -7663,8 +7673,8 @@ class GanggeDesktop(QMainWindow):
         if clicked is btn_new:
             default_name = f"project_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
             name, ok = QInputDialog.getText(
-                self, "新建项目",
-                "项目文件夹名（保存在 gangge_projects 下）：",
+                self, tr_ui("新建项目"),
+                tr_ui("项目文件夹名（保存在 gangge_projects 下）："),
                 text=default_name,
             )
             if not ok:
@@ -7756,13 +7766,13 @@ class GanggeDesktop(QMainWindow):
         try:
             path.mkdir(parents=True, exist_ok=True)
         except OSError as e:
-            QMessageBox.warning(self, "新建项目", f"创建项目文件夹失败:\n{path}\n\n{e}")
+            QMessageBox.warning(self, tr_ui("新建项目"), tr_ui("创建项目文件夹失败:\n{path}\n\n{e}", path=path, e=e))
             return ""
         ws = str(path)
         self._ws_input.setText(ws)
         self._file_browser.set_root(ws)
         if hasattr(self, "_status_label"):
-            self._status_label.setText(f"📁 新建项目: {ws}")
+            self._status_label.setText(tr_ui("📁 新建项目: {ws}", ws=ws))
         return ws
 
     def _sync_session_workspace(self, sid: str, session: dict | None = None) -> str:
@@ -7777,7 +7787,7 @@ class GanggeDesktop(QMainWindow):
             return ""
         if not os.path.isdir(ws):
             if hasattr(self, "_status_label"):
-                self._status_label.setText(f"⚠ 项目文件夹不存在: {ws}")
+                self._status_label.setText(tr_ui("⚠ 项目文件夹不存在: {ws}", ws=ws))
             return ""
         cur = self._ws_input.text().strip()
         if cur and os.path.normcase(os.path.normpath(cur)) == os.path.normcase(os.path.normpath(ws)):
@@ -7891,7 +7901,7 @@ class GanggeDesktop(QMainWindow):
             self._db.update_session(sid, workspace=cur_ws)
             self._sync_session_workspace(sid)
             self._refresh_session_list()
-            self._status_label.setText(f"🔗 已绑定项目文件夹: {cur_ws}")
+            self._status_label.setText(tr_ui("🔗 已绑定项目文件夹: {cur_ws}", cur_ws=cur_ws))
         elif chosen is act_rename:
             self._session_list.setCurrentItem(item)
             self._rename_session()
@@ -8085,7 +8095,7 @@ class GanggeDesktop(QMainWindow):
         # 放在技能菜单里，是因为用户找风格时第一反应就是翻这个菜单。
         self._skill_menu.addSeparator()
         studio = self._skill_menu.addAction("🎛 样式工作台 · 风格与装饰自由组合")
-        studio.setToolTip("生成一个单文件控制面板，用浏览器打开就能随便调")
+        studio.setToolTip(tr_ui('生成一个单文件控制面板，用浏览器打开就能随便调'))
         studio.setStatusTip("不经过模型，点了直接打开")
         # 延迟解析：菜单重建不该依赖方法一定存在（测试壳里就是简化的 self）
         studio.triggered.connect(lambda _checked=False: self._open_style_studio())
@@ -8102,11 +8112,11 @@ class GanggeDesktop(QMainWindow):
             base = Path(workspace) if workspace else Path.cwd()
             out = build_studio(base / ".gangge" / "style-studio.html")
         except Exception as e:  # noqa: BLE001 - 打不开就把原因说清楚，别静默失败
-            self._append_output(f"\n❌ 生成样式工作台失败: {e}\n", "error")
+            self._append_output(tr_ui('\n❌ 生成样式工作台失败: {e}\n', e=e), "error")
             return
 
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(out)))
-        self._append_output(f"\n🎛 样式工作台: {out}\n", "system")
+        self._append_output(tr_ui('\n🎛 样式工作台: {out}\n', out=out), "system")
 
     def _apply_skill(self, skill):
         """把技能模板填进输入框，并选中第一个占位符方便直接覆盖。
@@ -8194,16 +8204,14 @@ class GanggeDesktop(QMainWindow):
         if kind is None:
             # 以前这里直接 return，用户完全没有反馈
             QMessageBox.information(
-                self, "不支持的附件",
-                f"暂不认识「{p.suffix or p.name}」这种格式，没法挂上来。\n"
-                f"支持：图片、视频、音频、Word / Excel / PPT、PDF、纯文本。",
+                self, tr_ui("不支持的附件"),
+                tr_ui("暂不认识「{suffix}」这种格式，没法挂上来。\n支持：图片、视频、音频、Word / Excel / PPT、PDF、纯文本。", suffix=p.suffix or p.name),
             )
             return
         if kind == "legacy":
             QMessageBox.warning(
-                self, "旧版 Office 格式",
-                f"{p.name} 是 97-2003 的二进制格式，解析不了。\n"
-                f"请用 Word / Excel / PPT 另存为 .docx / .xlsx / .pptx 再挂。",
+                self, tr_ui("旧版 Office 格式"),
+                tr_ui("{name} 是 97-2003 的二进制格式，解析不了。\n请用 Word / Excel / PPT 另存为 .docx / .xlsx / .pptx 再挂。", name=p.name),
             )
             return
         if any(a.get("path") == str(p) for a in self._attachments):
@@ -8287,7 +8295,7 @@ class GanggeDesktop(QMainWindow):
         try:
             image.save(tmp_path, "PNG")
             self._add_attachment(tmp_path)
-            self._append_output("🖼️ 已从剪贴板粘贴图片\n", "system")
+            self._append_output(tr_ui('🖼️ 已从剪贴板粘贴图片\n'), "system")
             return True
         except Exception as e:
             logging.getLogger("gangge").warning(f"保存剪贴板图片失败: {e}")
@@ -8336,7 +8344,7 @@ class GanggeDesktop(QMainWindow):
                             added += 1
                 if added:
                     event.acceptProposedAction()
-                    self._append_output(f"📎 已拖入 {added} 张图片\n", "system")
+                    self._append_output(tr_ui('📎 已拖入 {added} 张图片\n', added=added), "system")
                     return True
             return False
 
@@ -8430,8 +8438,8 @@ class GanggeDesktop(QMainWindow):
         except Exception:
             pending = []
         if not confirm_security(self, workspace, pending):
-            self._status_label.setText("已取消提交（安全检查未通过）")
-            self._append_output("⛔ 提交已取消：安全检查发现敏感内容\n", "system")
+            self._status_label.setText(tr_ui("已取消提交（安全检查未通过）"))
+            self._append_output(tr_ui('⛔ 提交已取消：安全检查发现敏感内容\n'), "system")
             return
         message, ok = QInputDialog.getText(
             self, _t("git_save_title"),
@@ -8514,8 +8522,8 @@ class GanggeDesktop(QMainWindow):
             except Exception:
                 pending = []
             if not confirm_security(self, workspace, pending):
-                self._status_label.setText("已取消推送（安全检查未通过）")
-                self._append_output("⛔ 推送已取消：安全检查发现敏感内容\n", "system")
+                self._status_label.setText(tr_ui("已取消推送（安全检查未通过）"))
+                self._append_output(tr_ui('⛔ 推送已取消：安全检查发现敏感内容\n'), "system")
                 return
             reply = QMessageBox.question(
                 self, _t("git_autocommit_title"),
@@ -8560,8 +8568,8 @@ class GanggeDesktop(QMainWindow):
         except Exception:
             outgoing = []
         if outgoing and not confirm_security(self, workspace, outgoing):
-            self._status_label.setText("已取消推送（安全检查未通过）")
-            self._append_output("⛔ 推送已取消：待推送的提交里存在敏感内容\n", "system")
+            self._status_label.setText(tr_ui("已取消推送（安全检查未通过）"))
+            self._append_output(tr_ui('⛔ 推送已取消：待推送的提交里存在敏感内容\n'), "system")
             return
 
         branch = sg.get_current_branch()
@@ -8603,12 +8611,12 @@ class GanggeDesktop(QMainWindow):
         if pet.isVisible():
             pet.hide()
             self._settings.setValue("pet/enabled", "false")
-            self._status_label.setText("🐟 桌宠已隐藏")
+            self._status_label.setText(tr_ui("🐟 桌宠已隐藏"))
         else:
             pet.show()
             pet.raise_()
             self._settings.setValue("pet/enabled", "true")
-            self._status_label.setText("🐟 桌宠已显示（素材目录 .gangge_data/pet，右键可打开）")
+            self._status_label.setText(tr_ui("🐟 桌宠已显示（素材目录 .gangge_data/pet，右键可打开）"))
 
     def _pet_state(self, state: str):
         """把任务状态同步给桌宠（没开桌宠时什么都不做）。"""
@@ -8665,21 +8673,21 @@ class GanggeDesktop(QMainWindow):
         if path:
             with open(path, "w", encoding="utf-8") as f:
                 f.write(self._output.toPlainText())
-            self._status_label.setText(f"已保存: {path}")
+            self._status_label.setText(tr_ui("已保存: {path}", path=path))
 
     def _browse_workspace(self):
         path = QFileDialog.getExistingDirectory(self, "选择工作目录", self._ws_input.text())
         if path:
             self._ws_input.setText(path)
             self._file_browser.set_root(path)
-            self._status_label.setText(f"工作目录: {path}")
+            self._status_label.setText(tr_ui("工作目录: {path}", path=path))
             self._update_git_status()
 
     def _open_mcp_dialog(self):
         """勾选哪些 MCP server 参与会话。写回配置的 enabled，下一个任务生效。"""
         ws = self._ws_input.text().strip()
         if not ws:
-            QMessageBox.information(self, "MCP 服务", "请先选择工作目录。")
+            QMessageBox.information(self, tr_ui("MCP 服务"), tr_ui("请先选择工作目录。"))
             return
         dialog = MCPServersDialog(ws, self)
         if dialog.exec() == QDialog.DialogCode.Accepted:
@@ -8693,7 +8701,7 @@ class GanggeDesktop(QMainWindow):
         import shutil
         src = Path(folder)
         if not src.is_dir():
-            self._append_system_msg("选择的路径不是文件夹")
+            self._append_system_msg(tr_ui('选择的路径不是文件夹'))
             return
 
         # 兼容：选了工作区根目录或 books 目录时，自动向下找到唯一一本书
@@ -8710,7 +8718,7 @@ class GanggeDesktop(QMainWindow):
             if len(candidates) == 1:
                 src = candidates[0]
             else:
-                self._append_system_msg("❌ 该文件夹不是一本书（缺少 state/config.json），请选择具体书籍文件夹")
+                self._append_system_msg(tr_ui('❌ 该文件夹不是一本书（缺少 state/config.json），请选择具体书籍文件夹'))
                 return
 
         books_dir = Path(workspace) / "books"
@@ -8720,8 +8728,7 @@ class GanggeDesktop(QMainWindow):
         # 防呆：选中的目录是项目根（books 位于其下）时，复制会无限自我嵌套
         if dst == src or src in dst.parents:
             self._append_system_msg(
-                "⚠️ 该文件夹本身就是项目根目录，无需导入。\n"
-                "请把「工作目录」直接设成它，或选择其中具体的书籍文件夹。"
+                tr_ui('⚠️ 该文件夹本身就是项目根目录，无需导入。\n请把「工作目录」直接设成它，或选择其中具体的书籍文件夹。')
             )
             self._novel_sidebar.refresh_books()
             return
@@ -8735,20 +8742,20 @@ class GanggeDesktop(QMainWindow):
 
         if dst.exists():
             book_id = _config_book_id(dst)
-            self._append_system_msg(f"小说文件夹已存在: {dst}")
+            self._append_system_msg(tr_ui('小说文件夹已存在: {dst}', dst=dst))
             self._novel_sidebar.refresh_books()
             self._novel_sidebar.select_book(book_id)
             self._novel_right.set_workspace(str(workspace), book_id)
             return
         try:
             shutil.copytree(str(src), str(dst))
-            self._append_system_msg(f"✅ 已载入小说: {src.name}")
+            self._append_system_msg(tr_ui('✅ 已载入小说: {name}', name=src.name))
             self._novel_sidebar.refresh_books()
             book_id = _config_book_id(dst)
             self._novel_sidebar.select_book(book_id)
             self._novel_right.set_workspace(str(workspace), book_id)
         except Exception as e:
-            self._append_system_msg(f"❌ 载入失败: {e}")
+            self._append_system_msg(tr_ui('❌ 载入失败: {e}', e=e))
 
     def _select_sidebar_book(self, book_id: str):
         self._novel_sidebar.select_book(book_id)
@@ -8758,7 +8765,7 @@ class GanggeDesktop(QMainWindow):
         ws = self._ws_input.text().strip()
 
         if not ws:
-            self._append_system_msg("请先设置工作目录")
+            self._append_system_msg(tr_ui('请先设置工作目录'))
             return
 
         if action == "new":
@@ -8782,15 +8789,11 @@ class GanggeDesktop(QMainWindow):
                             f'确认大纲合理后，再点击「展开章纲」生成章节大纲。'
                         )
                         self._append_system_msg(
-                            f"📖 已收到你的创作构思，AI 将自动配置角色和世界观。\n"
-                            f"完成后请在「篇章」Tab 中创建篇章（如：东海篇、阿拉巴斯坦篇），\n"
-                            f"然后选择篇章 → 点击「生成大纲」→ 确认后 → 点击「展开章纲」。\n"
-                            f"构思摘要：{ideas[:100]}{'…' if len(ideas) > 100 else ''}"
+                            tr_ui('📖 已收到你的创作构思，AI 将自动配置角色和世界观。\n完成后请在「篇章」Tab 中创建篇章（如：东海篇、阿拉巴斯坦篇），\n然后选择篇章 → 点击「生成大纲」→ 确认后 → 点击「展开章纲」。\n构思摘要：{value}{value2}', value=ideas[:100], value2='…' if len(ideas) > 100 else '')
                         )
                     else:
                         self._append_system_msg(
-                            f"📖 小说《{d['title']}》骨架已创建，尚未消耗 Token。\n"
-                            f"在聊天窗口描述你的故事想法，AI 会自动帮你配置内容。"
+                            tr_ui('📖 小说《{value}》骨架已创建，尚未消耗 Token。\n在聊天窗口描述你的故事想法，AI 会自动帮你配置内容。', value=d['title'])
                         )
                     self._task_input.setPlainText(cmd)
                     self._run_task()
@@ -8808,7 +8811,7 @@ class GanggeDesktop(QMainWindow):
             return
 
         if not book_id:
-            self._append_system_msg("请先在左侧小说面板选择一本书")
+            self._append_system_msg(tr_ui('请先在左侧小说面板选择一本书'))
             return
 
         if action in ("outline", "generate_outline"):
@@ -8818,10 +8821,10 @@ class GanggeDesktop(QMainWindow):
             outline_path = sm_dir / "outline.json"
             co_path = sm_dir / "chapter_outlines.json"
             if not outline_path.exists():
-                self._append_system_msg("大纲尚未生成，正在自动生成大纲...")
+                self._append_system_msg(tr_ui('大纲尚未生成，正在自动生成大纲...'))
                 cmd = f'novel_outline(book_id="{book_id}")'
             elif not co_path.exists():
-                self._append_system_msg("章纲尚未展开，正在自动展开章纲...")
+                self._append_system_msg(tr_ui('章纲尚未展开，正在自动展开章纲...'))
                 cmd = f'novel_chapter_outlines(book_id="{book_id}")'
             else:
                 # 以磁盘上已有章节为准推导下一章，避免 world_state 滞后导致重复覆盖
@@ -8837,8 +8840,7 @@ class GanggeDesktop(QMainWindow):
         elif action == "generate_chapter_outlines":
             cmd = f'novel_chapter_outlines(book_id="{book_id}")'
         elif action == "new_arc":
-            self._append_system_msg("📖 请在聊天窗口描述新篇章的背景和任务目标，AI 将自动生成。\n"
-                                   "例如：「这是第2个篇章，主角团来到新大陆，要寻找传说中的宝藏」")
+            self._append_system_msg(tr_ui('📖 请在聊天窗口描述新篇章的背景和任务目标，AI 将自动生成。\n例如：「这是第2个篇章，主角团来到新大陆，要寻找传说中的宝藏」'))
             cmd = f'novel_new_arc(book_id="{book_id}")'
             self._task_input.setPlainText(cmd)
             return
@@ -8878,7 +8880,7 @@ class GanggeDesktop(QMainWindow):
             sm_dir = Path(ws) / "books" / book_id / "state"
             ref_dir = sm_dir / "reference"
             if not ref_dir.exists():
-                self._append_system_msg("尚未导入参考小说，请先点击「导入参考小说」按钮")
+                self._append_system_msg(tr_ui('尚未导入参考小说，请先点击「导入参考小说」按钮'))
                 return
             chapters = _scan_chapter_files(Path(ws) / "books" / book_id / "chapters")
             ch = (max(chapters) + 1) if chapters else 1
@@ -9047,9 +9049,9 @@ class GanggeDesktop(QMainWindow):
                 from PyQt6.QtGui import QDesktopServices
 
                 QDesktopServices.openUrl(QUrl.fromLocalFile(str(p)))
-            self._status_label.setText(f"📄 已用默认程序打开: {p.name}")
+            self._status_label.setText(tr_ui("📄 已用默认程序打开: {name}", name=p.name))
         except Exception as e:
-            QMessageBox.warning(self, "打开失败", f"无法打开文件:\n{p}\n\n{e}")
+            QMessageBox.warning(self, tr_ui("打开失败"), tr_ui("无法打开文件:\n{p}\n\n{e}", p=p, e=e))
 
     def _on_file_selected(self, file_path: str):
         try:
@@ -9147,7 +9149,7 @@ class GanggeDesktop(QMainWindow):
         else:
             self._base_url_input.setReadOnly(True)
             self._base_url_input.setText("")
-            self._base_url_input.setPlaceholderText("(默认地址)")
+            self._base_url_input.setPlaceholderText(tr_ui("(默认地址)"))
 
         if key in ("ollama", "llamacpp", "lmstudio"):
             fetched = (
@@ -9166,7 +9168,7 @@ class GanggeDesktop(QMainWindow):
         sv = self._settings.value(f"model_{key}", cfg["model_default"])
         self._model_combo.setCurrentText(sv)
         if key in ("custom", "llamacpp", "lmstudio"):
-            self._model_combo.setPlaceholderText("输入模型名称...")
+            self._model_combo.setPlaceholderText(tr_ui("输入模型名称..."))
         else:
             self._model_combo.setPlaceholderText("")
 
@@ -9190,7 +9192,7 @@ class GanggeDesktop(QMainWindow):
             self._mm_model_combo.addItems(presets)
             self._mm_model_combo.setCurrentText(presets[0])
         else:
-            self._mm_model_combo.setPlaceholderText("输入模型名称...")
+            self._mm_model_combo.setPlaceholderText(tr_ui("输入模型名称..."))
 
     def _get_thinking_model(self, provider_key: str, model: str) -> str:
         """Map to thinking/reasoning model variant when thinking mode is on."""
@@ -9252,7 +9254,7 @@ class GanggeDesktop(QMainWindow):
             if not api_key:
                 api_key = os.environ.get("ANTHROPIC_API_KEY", "")
             if not api_key:
-                self._status_label.setText("⚠️ 请输入 Anthropic API Key")
+                self._status_label.setText(tr_ui("⚠️ 请输入 Anthropic API Key"))
                 return None
             from gangge.layer5_llm.anthropic import AnthropicLLM
             return self._apply_llm_limits(AnthropicLLM(api_key=api_key, model=model, max_tokens=self._max_output_tokens(), temperature=temperature, thinking_level=thinking_level))
@@ -9260,7 +9262,7 @@ class GanggeDesktop(QMainWindow):
             # 本地服务不需要 API Key，模型名由本地实际加载的权重决定。
             if not model:
                 self._status_label.setText(
-                    f"⚠️ 请填写 {cfg.get('label', provider_key)} 已加载的模型名称"
+                    tr_ui("⚠️ 请填写 {label} 已加载的模型名称", label=cfg.get('label', provider_key))
                 )
                 return None
             url = self._base_url_input.text().strip() or cfg.get("base_url_default", "")
@@ -9279,10 +9281,10 @@ class GanggeDesktop(QMainWindow):
         elif provider_key == "custom":
             base_url = self._base_url_input.text().strip()
             if not base_url:
-                self._status_label.setText("⚠️ 自定义模式需要填写 Base URL")
+                self._status_label.setText(tr_ui("⚠️ 自定义模式需要填写 Base URL"))
                 return None
             if not model:
-                self._status_label.setText("⚠️ 自定义模式需要填写模型名称")
+                self._status_label.setText(tr_ui("⚠️ 自定义模式需要填写模型名称"))
                 return None
             from gangge.layer5_llm.openai_compat import OpenAICompatLLM
             return self._apply_llm_limits(OpenAICompatLLM(base_url=base_url, api_key=api_key or "not-needed", model=model, max_tokens=self._max_output_tokens(), temperature=temperature, provider=provider_key, thinking_level=thinking_level))
@@ -9292,11 +9294,11 @@ class GanggeDesktop(QMainWindow):
                 api_key = os.environ.get(api_key_env, "")
             if not api_key and provider_key != "ollama":
                 label = cfg.get("label", provider_key)
-                self._status_label.setText(f"⚠️ 请输入 {label} API Key")
+                self._status_label.setText(tr_ui("⚠️ 请输入 {label} API Key", label=label))
                 return None
             base_url = self._base_url_input.text().strip() or cfg.get("base_url_default", "")
             if not base_url:
-                self._status_label.setText("⚠️ 请填写 Base URL")
+                self._status_label.setText(tr_ui("⚠️ 请填写 Base URL"))
                 return None
             from gangge.layer5_llm.openai_compat import OpenAICompatLLM
             return self._apply_llm_limits(OpenAICompatLLM(base_url=base_url, api_key=api_key, model=model, max_tokens=self._max_output_tokens(), temperature=temperature, provider=provider_key, thinking_level=thinking_level))
@@ -9363,12 +9365,12 @@ class GanggeDesktop(QMainWindow):
 
     def _run_task(self):
         if self._running:
-            self._status_label.setText("⏳ 任务执行中...")
+            self._status_label.setText(tr_ui("⏳ 任务执行中..."))
             return
 
         task = self._task_input.toPlainText().strip()
         if not task:
-            self._status_label.setText("⚠️ 请输入任务")
+            self._status_label.setText(tr_ui("⚠️ 请输入任务"))
             return
 
         parsed = self._parse_novel_tool_call(task)
@@ -9383,7 +9385,7 @@ class GanggeDesktop(QMainWindow):
 
     def _run_novel_direct(self, tool_name: str, args: dict):
         if self._running:
-            self._status_label.setText("⏳ 任务执行中...")
+            self._status_label.setText(tr_ui("⏳ 任务执行中..."))
             return
 
         llm = self._build_llm()
@@ -9415,8 +9417,8 @@ class GanggeDesktop(QMainWindow):
         self._elapsed_timer.timeout.connect(self._update_elapsed)
         self._elapsed_timer.start(1000)
 
-        self._status_label.setText(f"⚡ 快捷模式: {tool_name}")
-        self._append_output(f"\n⚡ 快捷模式执行: {tool_name}({json.dumps(args, ensure_ascii=False)})\n", "system")
+        self._status_label.setText(tr_ui("⚡ 快捷模式: {tool_name}", tool_name=tool_name))
+        self._append_output(tr_ui('\n⚡ 快捷模式执行: {tool}({args})\n', tool=tool_name, args=json.dumps(args, ensure_ascii=False)), "system")
         self._append_output("─" * 60 + "\n", "system")
 
         self._novel_worker = NovelDirectWorker(
@@ -9442,19 +9444,19 @@ class GanggeDesktop(QMainWindow):
             self._elapsed_timer.stop()
 
         if result.get("error"):
-            self._append_output(f"\n❌ 错误: {result['error']}\n", "error")
-            self._status_label.setText("❌ 执行失败")
+            self._append_output(tr_ui('\n❌ 错误: {err}\n', err=result['error']), "error")
+            self._status_label.setText(tr_ui("❌ 执行失败"))
         else:
             output = result.get("output", "")
             if output:
                 self._append_output(f"\n{output}\n", "assistant")
-            self._status_label.setText("✅ 快捷执行完成")
+            self._status_label.setText(tr_ui("✅ 快捷执行完成"))
 
         self._append_output("\n" + "═" * 60 + "\n", "system")
 
         elapsed = int(time.monotonic() - self._start_time) if hasattr(self, "_start_time") else 0
         mins, secs = divmod(elapsed, 60)
-        self._stats_label.setText(f"耗时 {mins:02d}:{secs:02d}")
+        self._stats_label.setText(tr_ui("耗时 {mins:02d}:{secs:02d}", mins=mins, secs=secs))
 
         ws = self._ws_input.text().strip()
         book_id = result.get("book_id", "")
@@ -9487,12 +9489,12 @@ class GanggeDesktop(QMainWindow):
             return
 
         self._batch_queue = tasks
-        self._status_label.setText(f"📋 批量任务: {len(tasks)} 个")
+        self._status_label.setText(tr_ui("📋 批量任务: {n} 个", n=len(tasks)))
         self._execute_batch_next(llm)
 
     def _execute_batch_next(self, llm: BaseLLM):
         if not self._batch_queue:
-            self._status_label.setText("✅ 批量任务全部完成")
+            self._status_label.setText(tr_ui("✅ 批量任务全部完成"))
             return
 
         task = self._batch_queue[0]
@@ -9533,7 +9535,7 @@ class GanggeDesktop(QMainWindow):
         novel_context = self._build_novel_context(workspace)
         if novel_context:
             extra_prompt = (extra_prompt + "\n\n" + novel_context).strip()
-            self._append_output("📖 已注入小说创作上下文\n", "system")
+            self._append_output(tr_ui('📖 已注入小说创作上下文\n'), "system")
 
         # ── Project context will be built in Worker thread to avoid blocking UI ──
         auto_inject = self._auto_inject_cb.isChecked()
@@ -9563,7 +9565,7 @@ class GanggeDesktop(QMainWindow):
         self._elapsed_timer.start(1000)
 
         batch_text = f" [{batch_index + 1}/{batch_total}]" if batch_total > 1 else ""
-        self._status_label.setText(f"🚀 执行{batch_text}...")
+        self._status_label.setText(tr_ui("🚀 执行{batch_text}...", batch_text=batch_text))
 
         # ── Auto-detect file:/// URLs in task text as attachments ──
         if task:
@@ -9581,9 +9583,9 @@ class GanggeDesktop(QMainWindow):
                         if ext == ".jpg": mt = "image/jpeg"
                         att = {"path": str(p), "name": p.name, "media_type": mt, "data": b64, "icon": "🖼️"}
                         self._attachments.append(att)
-                        self._append_output(f"🖼️ 自动加载图片附件: {p.name}\n", "system")
+                        self._append_output(tr_ui('🖼️ 自动加载图片附件: {name}\n', name=p.name), "system")
                     except Exception as e:
-                        self._append_output(f"⚠️ 无法加载图片 {p.name}: {e}\n", "system")
+                        self._append_output(tr_ui('⚠️ 无法加载图片 {name}: {e}\n', name=p.name, e=e), "system")
             # Strip file:/// URLs from task text for clean LLM input
             if file_urls:
                 task = re.sub(r'file:///[^\s\n]+', '', task).strip()
@@ -9649,8 +9651,8 @@ class GanggeDesktop(QMainWindow):
         if self._worker and self._running:
             self._cancel_requested = True
             self._worker.cancel()
-            self._append_output("\n⏹ 任务已取消\n", "system")
-            self._status_label.setText("⏹ 已取消")
+            self._append_output(tr_ui('\n⏹ 任务已取消\n'), "system")
+            self._status_label.setText(tr_ui("⏹ 已取消"))
             self._batch_queue.clear()
             self._on_finished({}, None)
 
@@ -9719,14 +9721,14 @@ class GanggeDesktop(QMainWindow):
             out = tokens.get("output", 0)
             cost = summary.get("cost", "")
             cost_str = f" | {cost}" if cost else ""
-            self._stats_label.setText(f"🔄 {r} 轮 | 🔧 {c} 次 | 📥 {inp} | 📤 {out}{cost_str}")
+            self._stats_label.setText(tr_ui("🔄 {r} 轮 | 🔧 {c} 次 | 📥 {inp} | 📤 {out}{cost_str}", r=r, c=c, inp=inp, out=out, cost_str=cost_str))
 
         # ── Plan mode: show confirmation dialog ──
         if not cancelled_late and summary.get("plan_mode") and summary.get("final_response"):
             dlg = PlanConfirmDialog(summary["final_response"], self)
             if dlg.exec() == QDialog.DialogCode.Accepted and dlg.approved:
                 plan_text = dlg.get_plan_text()
-                self._append_output("\n📋 计划已批准，开始执行...\n", "system")
+                self._append_output(tr_ui('\n📋 计划已批准，开始执行...\n'), "system")
                 # Re-run with approved plan injected
                 task = self._task_input.toPlainText().strip()
                 task += "\n\n按照以下已批准的计划执行:\n" + plan_text
@@ -9736,8 +9738,8 @@ class GanggeDesktop(QMainWindow):
                 QTimer.singleShot(100, self._run_task)
                 return
             elif dlg.exec() == QDialog.DialogCode.Accepted and not dlg.approved:
-                self._append_output("\n⏹ 计划被拒绝\n", "system")
-                self._status_label.setText("计划被拒绝")
+                self._append_output(tr_ui('\n⏹ 计划被拒绝\n'), "system")
+                self._status_label.setText(tr_ui("计划被拒绝"))
                 return
 
         # ── Memory Bank update ──
@@ -9751,7 +9753,7 @@ class GanggeDesktop(QMainWindow):
                 progress_part = mb_update
             update_memory_bank(workspace, progress_part, changelog_part)
             if progress_part or changelog_part:
-                self._append_output("📚 Memory Bank 已更新\n", "system")
+                self._append_output(tr_ui('📚 Memory Bank 已更新\n'), "system")
 
         # ── Git auto-commit ──
         if (
@@ -9773,14 +9775,14 @@ class GanggeDesktop(QMainWindow):
             self._status_label.setText(f"❌ {summary['error']}")
         elif summary.get("completion_reason") == "cancelled":
             r = summary.get("rounds", 0)
-            self._status_label.setText(f"⏹ 已取消: {r} 轮")
+            self._status_label.setText(tr_ui("⏹ 已取消: {r} 轮", r=r))
         elif summary.get("warning"):
             r = summary.get("rounds", 0)
-            self._status_label.setText(f"⚠️ 未完成: {r} 轮（{summary['warning']}）")
+            self._status_label.setText(tr_ui("⚠️ 未完成: {r} 轮（{warning}）", r=r, warning=summary['warning']))
         elif summary:
             r = summary.get("rounds", 0)
             c = summary.get("tool_calls", 0)
-            self._status_label.setText(f"✅ 完成: {r} 轮, {c} 次工具调用")
+            self._status_label.setText(tr_ui("✅ 完成: {r} 轮, {c} 次工具调用", r=r, c=c))
 
         # ── Refresh novel panels after task completion ──
         if self._ws_input.text():
@@ -9804,7 +9806,7 @@ class GanggeDesktop(QMainWindow):
 
     def _on_ask_user(self, question: str):
         answer, ok = QInputDialog.getText(
-            self, "AI 需要你的输入", question,
+            self, tr_ui("AI 需要你的输入"), question,
         )
         if ok:
             self._worker._ask_user_answer = answer.strip()
@@ -9822,9 +9824,9 @@ class GanggeDesktop(QMainWindow):
 
         label, _ = RISK_LABELS.get(request.risk.level, ("低", "green"))
         box = QMessageBox(self)
-        box.setWindowTitle("需要你的确认")
+        box.setWindowTitle(tr_ui('需要你的确认'))
         box.setIcon(QMessageBox.Icon.Warning)
-        box.setText(f"AI 想要执行一个操作（风险 {label}）")
+        box.setText(tr_ui('AI 想要执行一个操作（风险 {label}）', label=label))
         box.setInformativeText(format_request(request, markdown=False))
         allow_btn = box.addButton("允许一次", QMessageBox.ButtonRole.AcceptRole)
         always_btn = box.addButton("本次会话总是允许", QMessageBox.ButtonRole.YesRole)
@@ -9929,7 +9931,7 @@ class GanggeDesktop(QMainWindow):
             return
         from PyQt6.QtWidgets import QDialog, QVBoxLayout, QPushButton, QTextBrowser
         dlg = QDialog(self)
-        dlg.setWindowTitle("🧠 完整思考过程")
+        dlg.setWindowTitle(tr_ui('🧠 完整思考过程'))
         dlg.resize(680, 540)
         dlg.setStyleSheet("QDialog{background:#0d1117;}")
         lay = QVBoxLayout(dlg)
@@ -9940,7 +9942,7 @@ class GanggeDesktop(QMainWindow):
             "border-radius:6px;padding:12px;font-family:Consolas,monospace;font-size:12px;}"
         )
         lay.addWidget(tb)
-        btn = QPushButton("关闭")
+        btn = QPushButton(tr_ui("关闭"))
         btn.setStyleSheet(
             "QPushButton{background:#21262d;color:#c9d1d9;border:1px solid #30363d;"
             "border-radius:6px;padding:8px 20px;}"
@@ -9977,16 +9979,16 @@ class GanggeDesktop(QMainWindow):
         if self._thinking_window is None:
             self._thinking_window = ThinkingWindow(self)
             self._thinking_window.closed.connect(
-                lambda: self._think_btn.setText("🧠 思考")
+                lambda: self._think_btn.setText(tr_ui("🧠 思考"))
             )
         if self._thinking_window.isVisible():
             self._thinking_window.hide()
-            self._think_btn.setText("🧠 思考")
+            self._think_btn.setText(tr_ui("🧠 思考"))
         else:
             self._thinking_window.show()
             self._thinking_window.raise_()
             self._thinking_window.activateWindow()
-            self._think_btn.setText("🧠 思考 · 开")
+            self._think_btn.setText(tr_ui("🧠 思考 · 开"))
 
     def _append_output(self, text: str, role: str = ""):
         """Render message as a styled bubble card."""
@@ -10437,8 +10439,8 @@ def main():
             from PyQt6.QtWidgets import QMessageBox
             msg = QMessageBox()
             msg.setIcon(QMessageBox.Icon.Critical)
-            msg.setWindowTitle("Novels Code 崩溃")
-            msg.setText(f"程序发生未捕获异常：\n{exc_value}")
+            msg.setWindowTitle(tr_ui('Novels Code 崩溃'))
+            msg.setText(tr_ui('程序发生未捕获异常：\n{exc_value}', exc_value=exc_value))
             msg.setDetailedText(f"日志文件：{log_file}\n\n{tb_text}")
             msg.exec()
         except Exception:

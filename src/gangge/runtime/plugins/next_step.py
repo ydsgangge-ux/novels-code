@@ -29,6 +29,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from gangge.i18n import tr_ui
 from gangge.runtime import events
 from gangge.runtime.context import Context, Inject
 
@@ -91,7 +92,9 @@ class NextStepHints:
             if key in self.hinted:
                 return ""
             self.hinted.add(key)
-            return self._clip(VERIFY_HINT if tool in ("bash", "lint_check") else ERROR_HINT)
+            return self._clip(
+                tr_ui(VERIFY_HINT if tool in ("bash", "lint_check") else ERROR_HINT)
+            )
 
         if self.on_error_only:
             return ""
@@ -105,7 +108,7 @@ class NextStepHints:
         if not advice:
             return ""
         self.hinted.add(tool)
-        return self._clip(advice)
+        return self._clip(tr_ui(advice))
 
     def _clip(self, text: str) -> str:
         return text if len(text) <= self.max_chars else text[: self.max_chars - 1] + "…"

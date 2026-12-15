@@ -30,9 +30,14 @@ from gangge.layer3_agent.prompts.system import (
 )
 from gangge.layer3_agent.progress_emitter import ProgressEmitter, EventType
 from gangge.runtime.intent import READ_ONLY_TOOLS
-from gangge.runtime.intent import AI_INTENT_SYSTEM_PROMPT, keyword_hint, parse_ai_intent
+from gangge.runtime.intent import (
+    AI_INTENT_SYSTEM_PROMPT,
+    AI_INTENT_SYSTEM_PROMPT_EN,
+    keyword_hint,
+    parse_ai_intent,
+)
 from gangge.runtime.intent import last_user_text as _last_user_text
-from gangge.i18n import t
+from gangge.i18n import t, tr_ui
 from gangge.layer4_tools.mcp_client import MCPClientManager
 from gangge.layer4_permission.guard import (
     PermissionGuard,
@@ -1147,16 +1152,26 @@ class AgenticLoop:
         if not (text or "").strip() or self.llm is None:
             return hint
 
-        hint_line = f"关键词提示（仅供参考，不是规则）：{hint}"
-        if hits:
-            hint_line += f"；命中：{'、'.join(hits)}"
-        first_prompt = f"用户消息：\n{text}\n\n{hint_line}"
+        from gangge.i18n import get_language
+
+        english = get_language() == "en"
+        system_prompt = AI_INTENT_SYSTEM_PROMPT_EN if english else AI_INTENT_SYSTEM_PROMPT
+        if english:
+            hint_line = f"Keyword hint (for reference only, not a rule): {hint}"
+            if hits:
+                hint_line += f"; matched: {', '.join(hits)}"
+            first_prompt = f"User message:\n{text}\n\n{hint_line}"
+        else:
+            hint_line = f"关键词提示（仅供参考，不是规则）：{hint}"
+            if hits:
+                hint_line += f"；命中：{'、'.join(hits)}"
+            first_prompt = f"用户消息：\n{text}\n\n{hint_line}"
 
         try:
             first_response = await self.llm.chat(
                 messages=[Message(role=Role.USER, content=first_prompt)],
                 tools=None,
-                system=AI_INTENT_SYSTEM_PROMPT,
+                system=system_prompt,
             )
             first = parse_ai_intent(getattr(first_response, "text", "") or "")
             logger.info(
@@ -1170,23 +1185,36 @@ class AgenticLoop:
                 return first
 
             # 冲突：把关键词命中项摆到模型面前，让它复核一次。
-            remind_prompt = (
-                f"用户消息：\n{text}\n\n"
-                f"关键词提示认为这句话是 {hint}（命中：{'、'.join(hits) or '无'}），"
-                f"但你刚才判断为 {first}。请复核：如果关键词提示不符合语义，可以忽略；"
-                "如果确实需要查看项目或动手，输出 task；如果只需解释，输出 answer。\n"
-                "只输出一个词。"
-            )
+            if english:
+                remind_prompt = (
+                    f"User message:\n{text}\n\n"
+                    f"The keyword hint says this is {hint} (matched: {', '.join(hits) or 'none'}), "
+                    f"but you classified it as {first}. Re-check: ignore the keyword hint if it "
+                    "does not fit the meaning; output task if the project really needs to be "
+                    "inspected or changed, answer if an explanation is enough.\n"
+                    "Output one word only."
+                )
+            else:
+                remind_prompt = (
+                    f"用户消息：\n{text}\n\n"
+                    f"关键词提示认为这句话是 {hint}（命中：{'、'.join(hits) or '无'}），"
+                    f"但你刚才判断为 {first}。请复核：如果关键词提示不符合语义，可以忽略；"
+                    "如果确实需要查看项目或动手，输出 task；如果只需解释，输出 answer。\n"
+                    "只输出一个词。"
+                )
             second_response = await self.llm.chat(
                 messages=[Message(role=Role.USER, content=remind_prompt)],
                 tools=None,
-                system=AI_INTENT_SYSTEM_PROMPT,
+                system=system_prompt,
             )
             second = parse_ai_intent(getattr(second_response, "text", "") or "")
             final = second or first
             await self._emit(ContentBlock(
                 type=ContentType.TEXT,
-                text=f"🧭 关键词提示为 {hint}，AI 复核后判为 {final}\n",
+                text=tr_ui(
+                    "🧭 关键词提示为 {hint}，AI 复核后判为 {final}\n",
+                    hint=hint, final=final,
+                ),
             ))
             return final
         except Exception:  # noqa: BLE001 - 判定失败不能挡住任务
@@ -1199,9 +1227,12 @@ class AgenticLoop:
         刻意不用主线提示——那条写着"每次回复必须包含工具调用"，在只读场景里
         会把模型逼出伪工具调用（正文里的 ``<tool_call>``）。
         """
+        from gangge.i18n import get_language
+
         return build_qa_system_prompt(
             workspace_dir=self.config.workspace_dir,
             project_context=self.config.project_context or "",
+            lang=get_language(),
         )
 
     def _build_static_system_prompt(self) -> str:
@@ -1211,15 +1242,21 @@ class AgenticLoop:
         during the session goes here. Dynamic state (progress, changelog,
         decisions, todo, round warnings) is injected separately as a user message.
         """
+        from gangge.i18n import get_language
+
+        lang = get_language()
+        english = lang == "en"
         prompt = build_system_prompt(
             workspace_dir=self.config.workspace_dir,
             project_context=self.config.project_context[:500] if self.config.project_context else "",
             plan_mode=self.config.plan_mode,
+            lang=lang,
         )
 
         # ── Inject .ganggerules (stable per session) ──
         if self.config.ganggerules:
-            prompt += f"\n\n## 项目规则 (.ganggerules)\n{self.config.ganggerules[:500]}"
+            heading = "## Project rules (.ganggerules)" if english else "## 项目规则 (.ganggerules)"
+            prompt += f"\n\n{heading}\n{self.config.ganggerules[:500]}"
 
         # ── MCP 外部工具索引（本会话内稳定，可留在缓存前缀里）──
         # 只写"有哪些 server、几个工具、怎么取"，不写 schema：Blender 9 个工具
@@ -1227,34 +1264,61 @@ class AgenticLoop:
         if self.mcp_manager:
             hint = self.mcp_manager.prompt_hint() if self.mcp_manager.should_defer() else ""
             if hint:
-                prompt += f"\n\n## MCP 外部工具\n{hint}"
+                heading = "## MCP external tools" if english else "## MCP 外部工具"
+                prompt += f"\n\n{heading}\n{hint}"
             if self.tools.get("mcp_add_server") is not None:
                 # 一行索引就够：这条提示常年驻留，别写成长段说明
-                prompt += (
-                    "\n\n缺少外部能力（如 3D 建模）时，可用 "
-                    'tool_search("mcp") 找到 mcp_add_server 自行添加 MCP 服务（执行前会请你确认）。'
-                )
+                if english:
+                    prompt += (
+                        "\n\nIf an external capability is missing (e.g. 3D modelling), use "
+                        'tool_search("mcp") to find mcp_add_server and add an MCP server '
+                        "yourself (you will be asked to confirm before it runs)."
+                    )
+                else:
+                    prompt += (
+                        "\n\n缺少外部能力（如 3D 建模）时，可用 "
+                        'tool_search("mcp") 找到 mcp_add_server 自行添加 MCP 服务（执行前会请你确认）。'
+                    )
 
         # ── Coding profile: inject test verification instruction ──
         if getattr(self, "_profile", "") == "coding":
-            prompt += (
-                "\n\n## 测试验证\n"
-                "代码实现完成后，必须运行 pytest 验证代码正确性：\n"
-                "1. 如果项目有测试文件，运行 `pytest -v` 确认现有测试通过\n"
-                "2. 如果没有测试文件，创建基本测试文件并运行\n"
-                "3. 测试失败则修复后再结束\n"
-            )
-            prompt += (
-                "\n## 环境与依赖\n"
-                "需要安装依赖时，直接使用 bash 运行 pip/npm/curl 等命令。\n"
-                "可以从网络下载资源文件，使用 curl 或 Invoke-WebRequest。\n"
-                "解压文件使用 unzip 或 Expand-Archive。\n"
-            )
+            if english:
+                prompt += (
+                    "\n\n## Test verification\n"
+                    "After implementing code, you must run pytest to verify correctness:\n"
+                    "1. If the project has tests, run `pytest -v` and make sure they pass\n"
+                    "2. If there are no tests, create basic tests and run them\n"
+                    "3. If tests fail, fix the code before finishing\n"
+                )
+                prompt += (
+                    "\n## Environment and dependencies\n"
+                    "Install dependencies with bash (pip/npm/curl and similar).\n"
+                    "You may download resources with curl or Invoke-WebRequest.\n"
+                    "Extract archives with unzip or Expand-Archive.\n"
+                )
+            else:
+                prompt += (
+                    "\n\n## 测试验证\n"
+                    "代码实现完成后，必须运行 pytest 验证代码正确性：\n"
+                    "1. 如果项目有测试文件，运行 `pytest -v` 确认现有测试通过\n"
+                    "2. 如果没有测试文件，创建基本测试文件并运行\n"
+                    "3. 测试失败则修复后再结束\n"
+                )
+                prompt += (
+                    "\n## 环境与依赖\n"
+                    "需要安装依赖时，直接使用 bash 运行 pip/npm/curl 等命令。\n"
+                    "可以从网络下载资源文件，使用 curl 或 Invoke-WebRequest。\n"
+                    "解压文件使用 unzip 或 Expand-Archive。\n"
+                )
 
         # ── Novel profile: inject novel writing prompt ──
         if getattr(self, "_profile", "") == "novel":
-            from gangge.layer3_agent.prompts.system import NOVEL_PROMPT
-            prompt += "\n\n" + NOVEL_PROMPT
+            if english:
+                from gangge.layer3_agent.prompts.system import NOVEL_PROMPT_EN
+                prompt += "\n\n" + NOVEL_PROMPT_EN
+            else:
+                from gangge.layer3_agent.prompts.system import NOVEL_PROMPT
+                prompt += "\n\n" + NOVEL_PROMPT
 
         return prompt
 
@@ -1286,13 +1350,22 @@ class AgenticLoop:
         todo_injection = todo_state.format_for_injection()
 
         # ── Approaching max rounds warning ──
+        from gangge.i18n import get_language
+
+        lang = get_language()
         round_warning = ""
         remaining = self.config.max_tool_rounds - round_num
         if remaining <= 3:
-            round_warning = (
-                f"⚠️ 轮数即将耗尽 (剩余 {remaining} 轮)\n"
-                "停止调用新工具，输出当前进度和剩余工作。\n"
-            )
+            if lang == "en":
+                round_warning = (
+                    f"⚠️ Running out of rounds ({remaining} left)\n"
+                    "Stop calling new tools; report current progress and remaining work.\n"
+                )
+            else:
+                round_warning = (
+                    f"⚠️ 轮数即将耗尽 (剩余 {remaining} 轮)\n"
+                    "停止调用新工具，输出当前进度和剩余工作。\n"
+                )
 
         # 长度预算统一由 build_dynamic_state_text 负责：这里再切一刀会让
         # 上面的预算形同虚设，而且 changelog/decisions 必须保留末尾记录。
@@ -1307,6 +1380,7 @@ class AgenticLoop:
             todo_injection=todo_injection,
             last_verification=verification,
             round_warning=round_warning,
+            lang=lang,
         )
 
     def _emit_metrics_for_round(
@@ -2872,14 +2946,14 @@ class AgenticLoop:
                 consecutive_readonly_rounds = 0
                 await self._emit(ContentBlock(
                     type=ContentType.TEXT,
-                    text="⚠️ 还有待办任务未完成，请继续执行\n",
+                    text=tr_ui("⚠️ 还有待办任务未完成，请继续执行\n"),
                 ))
             elif self._is_new_task and not todo_state.get_all():
                 consecutive_readonly_rounds = 0
                 self._is_new_task = False
                 await self._emit(ContentBlock(
                     type=ContentType.TEXT,
-                    text="⚠️ 检测到新任务：请调用 TodoWrite 制定计划后执行\n",
+                    text=tr_ui("⚠️ 检测到新任务：请调用 TodoWrite 制定计划后执行\n"),
                 ))
             else:
                 await self._emit(ContentBlock(
@@ -2912,7 +2986,7 @@ class AgenticLoop:
             if pending_now and stalled_rounds == 4:
                 await self._emit(ContentBlock(
                     type=ContentType.TEXT,
-                    text="⚠️ 只读操作不算进展；还有待办未完成，请直接用 write_file/edit_file 落地改动\n",
+                    text=tr_ui("⚠️ 只读操作不算进展；还有待办未完成，请直接用 write_file/edit_file 落地改动\n"),
                 ))
             if stalled_rounds >= stall_limit and has_modified_files:
                 pending = pending_now
@@ -2960,7 +3034,7 @@ class AgenticLoop:
                 )
                 await self._emit(ContentBlock(
                     type=ContentType.TEXT,
-                    text="⚠️ 最近一次验证未通过，暂不收尾，继续修复\n",
+                    text=tr_ui("⚠️ 最近一次验证未通过，暂不收尾，继续修复\n"),
                 ))
                 return None, consecutive_readonly_rounds, stalled_rounds
 
@@ -3054,7 +3128,7 @@ class AgenticLoop:
         if intent == "answer":
             await self._emit(ContentBlock(
                 type=ContentType.TEXT,
-                text="📋 检测到问答请求，先查再答\n",
+                text=tr_ui("📋 检测到问答请求，先查再答\n"),
             ))
             qa_step = self._begin_step(0, len(messages), 0)
             # 直接按名字从 registry 取，不套 profile 过滤：问答里"联网查一下"
@@ -3099,7 +3173,7 @@ class AgenticLoop:
                 )
                 await self._emit(ContentBlock(
                     type=ContentType.TEXT,
-                    text="↩️ 这个问题需要看代码，改用工具模式继续\n",
+                    text=tr_ui("↩️ 这个问题需要看代码，改用工具模式继续\n"),
                 ))
             else:
                 # Show the answer. Without this the Q&A path returned text the host
@@ -3109,6 +3183,10 @@ class AgenticLoop:
                     for block in response.content:
                         if block.type in (ContentType.TEXT, ContentType.THINKING):
                             await self._emit(block)
+                # 问答也是完整的一轮：回答必须写回 messages，宿主才会把它存进
+                # 会话库。少了这一步，切走再切回来，AI 的回复就消失了；下一轮
+                # 请求里也只有提问、没有自己刚说过的话。
+                messages.append(Message(role=Role.ASSISTANT, content=response.content))
                 self._end_step(qa_step, response=response)
                 return self._finalize(
                     final_response=answer_text,
@@ -3278,7 +3356,7 @@ class AgenticLoop:
                 cancelled_at_round = round_num
                 await self._emit(ContentBlock(
                     type=ContentType.TEXT,
-                    text="\n⏹ 任务已取消\n",
+                    text=tr_ui("\n⏹ 任务已取消\n"),
                 ))
                 break
 
@@ -3287,7 +3365,10 @@ class AgenticLoop:
             if remaining <= 2:
                 await self._emit(ContentBlock(
                     type=ContentType.TEXT,
-                    text=f"⚠️ 即将达到最大轮数限制（剩余 {remaining} 轮），请尽快总结当前进度并输出最终回复！\n",
+                    text=tr_ui(
+                        "⚠️ 即将达到最大轮数限制（剩余 {remaining} 轮），请尽快总结当前进度并输出最终回复！\n",
+                        remaining=remaining,
+                    ),
                 ))
 
             # ── Use cached static system prompt (byte-identical across rounds) ──
@@ -3371,7 +3452,10 @@ class AgenticLoop:
                             if _after < _before:
                                 await self._emit(ContentBlock(
                                     type=ContentType.TEXT,
-                                    text=f"\n📦 上下文压缩: 使用率 {usage_ratio:.0%}，已自动压缩旧对话\n",
+                                    text=tr_ui(
+                                        "\n📦 上下文压缩: 使用率 {ratio}，已自动压缩旧对话\n",
+                                        ratio=f"{usage_ratio:.0%}",
+                                    ),
                                 ))
                             else:
                                 # 压缩没生效（历史太短或没有安全切点）：退回滑窗。
@@ -3392,7 +3476,7 @@ class AgenticLoop:
                         messages = await self._compress_history(messages, round_num)
                         await self._emit(ContentBlock(
                             type=ContentType.TEXT,
-                            text=f"\n📦 历史压缩: 第 {round_num} 轮\n",
+                            text=tr_ui("\n📦 历史压缩: 第 {round} 轮\n", round=round_num),
                         ))
                     messages = self._shrink_tool_use_args(messages)
                     if reads_cache:
@@ -3468,7 +3552,10 @@ class AgenticLoop:
                         backoff = max(1, int(base * random.uniform(0.8, 1.2)))
                         await self._emit(ContentBlock(
                             type=ContentType.TEXT,
-                            text=f"⏳ API 限流/服务繁忙，{backoff} 秒后自动重试（第 {consecutive_failures}/{max_retries} 次）...\n",
+                            text=tr_ui(
+                        "⏳ API 限流/服务繁忙，{backoff} 秒后自动重试（第 {n}/{max} 次）...\n",
+                        backoff=backoff, n=consecutive_failures, max=max_retries,
+                    ),
                         ))
                         if await self._sleep_unless_cancelled(backoff):
                             cancelled_at_round = round_num
@@ -3632,7 +3719,7 @@ class AgenticLoop:
                         self._verification_block_count += 1
                         await self._emit(ContentBlock(
                             type=ContentType.TEXT,
-                            text="⚠️ 最近一次验证未通过，暂不收尾，继续修复\n",
+                            text=tr_ui("⚠️ 最近一次验证未通过，暂不收尾，继续修复\n"),
                         ))
                         messages.append(Message(
                             role=Role.USER,
@@ -3648,7 +3735,7 @@ class AgenticLoop:
                         continue
                     await self._emit(ContentBlock(
                         type=ContentType.TEXT,
-                        text="📋 所有任务已完成，自动退出\n",
+                        text=tr_ui("📋 所有任务已完成，自动退出\n"),
                     ))
 
                 # ── Only force retry in the first 2 rounds to get things started ──
@@ -3668,7 +3755,7 @@ class AgenticLoop:
                                       f"第 {round_num+1} 轮未调用工具，正在引导")
                     await self._emit(ContentBlock(
                         type=ContentType.TEXT,
-                        text="⚠️ AI 未使用工具，正在引导...\n",
+                        text=tr_ui("⚠️ AI 未使用工具，正在引导...\n"),
                     ))
                     if is_empty_dir:
                         force_msg = (
@@ -3700,7 +3787,7 @@ class AgenticLoop:
                     # "🎉 任务完📋 已收到回答"，看起来像输出坏了。
                     await self._emit(ContentBlock(
                         type=ContentType.TEXT,
-                        text="\n📋 已收到回答\n",
+                        text=tr_ui("\n📋 已收到回答\n"),
                     ))
 
                 # ── All other cases: model stopped calling tools ──
@@ -3715,7 +3802,7 @@ class AgenticLoop:
                                       f"第 {round_num+1} 轮未调用工具，新任务需要先规划")
                     await self._emit(ContentBlock(
                         type=ContentType.TEXT,
-                        text="⚠️ 新任务，请先调用 TodoWrite 创建任务列表再开始执行\n",
+                        text=tr_ui("⚠️ 新任务，请先调用 TodoWrite 创建任务列表再开始执行\n"),
                     ))
                     force_msg = (
                         "这是一个新任务。请先调用 TodoWrite 创建任务计划，"

@@ -31,6 +31,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from gangge.i18n import tr_ui
 from gangge.runtime import events
 from gangge.runtime.context import Context, Inject
 from gangge.runtime.intent import classify
@@ -109,7 +110,7 @@ class StopGuard:
         # Nothing at all, or nothing but reading: the model described work
         # instead of doing it.
         if not history:
-            message = (
+            message = tr_ui(
                 "你还没有调用任何工具。请立刻开始动手：\n"
                 "1. 用 read_file / grep 定位要改的地方；\n"
                 "2. 用 edit_file 或 write_file 真正修改；\n"
@@ -118,11 +119,11 @@ class StopGuard:
             )
             reason = "只输出方案、没有动手，要求继续执行"
         else:
-            message = (
-                f"你已经调用了 {len(read_only)} 次只读工具，但**没有修改任何文件**，"
-                "任务还没有完成。\n"
+            message = tr_ui(
+                "你已经调用了 {n} 次只读工具，但**没有修改任何文件**，任务还没有完成。\n"
                 "请立刻用 edit_file 或 write_file 落实修改。"
-                "如果你认为不需要改代码，请在回复里明确说明原因。"
+                "如果你认为不需要改代码，请在回复里明确说明原因。",
+                n=len(read_only),
             )
             reason = "只读不写，要求落实修改"
 
@@ -142,34 +143,40 @@ class StopGuard:
             return None
 
         files = state.get("files_touched") or []
-        listed = "、".join(f"`{f}`" for f in files[:3]) or "修改过的文件"
+        from gangge.i18n import get_language
+
+        english = get_language() == "en"
+        separator = ", " if english else "、"
+        listed = separator.join(f"`{f}`" for f in files[:3]) or tr_ui("修改过的文件")
         kind = state.get("verification_kind") or "code"
         note = (state.get("verification_note") or "").strip()[:300]
+        note_suffix = (f": {note}" if english else f"：{note}") if note else ""
         if kind == "office":
-            message = (
-                f"你写入了 {listed}，但 Office/PDF 文件没有通过结构校验"
-                + (f"：{note}" if note else "") + "。\n"
-                "请重新生成或修复文件，确认能正常打开、且不是空文档/空表格/空幻灯片。"
+            message = tr_ui(
+                "你写入了 {files}，但 Office/PDF 文件没有通过结构校验{note}。\n"
+                "请重新生成或修复文件，确认能正常打开、且不是空文档/空表格/空幻灯片。",
+                files=listed, note=note_suffix,
             )
         elif kind == "structured":
-            message = (
-                f"你写入了 {listed}，但格式校验没有通过"
-                + (f"：{note}" if note else "") + "。\n"
-                "请修正 JSON/YAML/CSV/XML 等格式后重试，确认能重新解析。"
+            message = tr_ui(
+                "你写入了 {files}，但格式校验没有通过{note}。\n"
+                "请修正 JSON/YAML/CSV/XML 等格式后重试，确认能重新解析。",
+                files=listed, note=note_suffix,
             )
         elif kind == "document":
-            message = (
-                f"你写入了 {listed}，但文档校验没有通过"
-                + (f"：{note}" if note else "") + "。\n"
-                "请确认文件确实存在且内容非空。"
+            message = tr_ui(
+                "你写入了 {files}，但文档校验没有通过{note}。\n"
+                "请确认文件确实存在且内容非空。",
+                files=listed, note=note_suffix,
             )
         else:
-            message = (
-                f"你已经修改了 {listed}，但**还没有验证**。\n"
+            message = tr_ui(
+                "你已经修改了 {files}，但**还没有验证**。\n"
                 "请立刻运行一次验证，例如：\n"
                 "- `bash`: python -m pytest -q / python -c \"import 模块名\" / 项目启动命令\n"
                 "- `lint_check`: 检查语法错误\n"
-                "只有验证通过之后，才能说任务完成。如果验证失败，请根据报错继续修复。"
+                "只有验证通过之后，才能说任务完成。如果验证失败，请根据报错继续修复。",
+                files=listed,
             )
         self._fired.add("verify")
         self._nudges += 1

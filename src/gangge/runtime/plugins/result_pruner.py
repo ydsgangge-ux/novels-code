@@ -24,6 +24,7 @@ import logging
 import re
 from typing import Any
 
+from gangge.i18n import tr_ui
 from gangge.runtime import events
 from gangge.runtime.context import Context, Inject
 
@@ -81,7 +82,10 @@ class ResultPruner:
 
     def _truncate(self, text: str) -> str:
         head = int(self.max_chars * self.head_ratio)
-        marker = f"\n\n...[输出过长已截断，原长 {len(text)} 字符，此处保留开头 {head} 与结尾]...\n\n"
+        marker = tr_ui(
+            "\n\n...[输出过长已截断，原长 {total} 字符，此处保留开头 {head} 与结尾]...\n\n",
+            total=len(text), head=head,
+        )
         tail = max(self.max_chars - head - len(marker), 0)
         return text[:head] + marker + (text[-tail:] if tail else "")
 

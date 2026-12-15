@@ -14,6 +14,8 @@ import json
 from pathlib import Path
 from typing import Iterable
 
+from gangge.i18n import tr_ui
+
 #: 纯文本：存在且非空即可。
 TEXT_EXTS = frozenset({
     ".txt", ".text", ".md", ".markdown", ".rst", ".log", ".html", ".htm",
@@ -85,15 +87,15 @@ def verify_files(paths: Iterable[str], workspace: str = "") -> tuple[bool, str, 
         try:
             if not path.is_file():
                 ok = False
-                notes.append(f"{raw}: 文件不存在")
+                notes.append(tr_ui("{path}: 文件不存在", path=raw))
                 continue
             size = path.stat().st_size
             if size <= 0:
                 ok = False
-                notes.append(f"{raw}: 空文件")
+                notes.append(tr_ui("{path}: 空文件", path=raw))
                 continue
             if size > _MAX_BYTES:
-                notes.append(f"{raw}: 超过 50MB，跳过结构校验")
+                notes.append(tr_ui("{path}: 超过 50MB，跳过结构校验", path=raw))
                 continue
             error = _verify_one(path, kind)
             if error:
@@ -137,7 +139,7 @@ def _verify_one(path: Path, kind: str) -> str:
             with path.open(encoding="utf-8", newline="") as handle:
                 rows = list(csv.reader(handle, delimiter=delimiter))
             if not rows:
-                return "没有数据行"
+                return tr_ui("没有数据行")
             return ""
         if suffix == ".xml":
             import xml.etree.ElementTree as ET
@@ -154,7 +156,7 @@ def _verify_one(path: Path, kind: str) -> str:
                 return ""
             document = Document(str(path))
             if not document.paragraphs and not document.tables and not document.inline_shapes:
-                return "文档没有段落、表格或图片"
+                return tr_ui("文档没有段落、表格或图片")
             return ""
         if suffix == ".xlsx":
             try:
@@ -164,7 +166,7 @@ def _verify_one(path: Path, kind: str) -> str:
             workbook = load_workbook(str(path), read_only=True, data_only=True)
             try:
                 if not workbook.sheetnames:
-                    return "没有工作表"
+                    return tr_ui("没有工作表")
             finally:
                 workbook.close()
             return ""
@@ -175,7 +177,7 @@ def _verify_one(path: Path, kind: str) -> str:
                 return ""
             presentation = Presentation(str(path))
             if len(presentation.slides) == 0:
-                return "没有幻灯片"
+                return tr_ui("没有幻灯片")
             return ""
         if suffix == ".pdf":
             try:
@@ -184,7 +186,7 @@ def _verify_one(path: Path, kind: str) -> str:
                 document = fitz.open(str(path))
                 try:
                     if document.page_count == 0:
-                        return "PDF 没有页面"
+                        return tr_ui("PDF 没有页面")
                 finally:
                     document.close()
                 return ""
@@ -194,7 +196,7 @@ def _verify_one(path: Path, kind: str) -> str:
                 from pypdf import PdfReader
 
                 if len(PdfReader(str(path)).pages) == 0:
-                    return "PDF 没有页面"
+                    return tr_ui("PDF 没有页面")
             except ImportError:
                 return ""
             return ""

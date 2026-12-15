@@ -29,6 +29,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from gangge.i18n import tr_ui
 from gangge.runtime import events
 from gangge.runtime.context import Context, Inject
 
@@ -115,14 +116,15 @@ class RepeatGuard:
         self.error_hinted.add(fingerprint)
         self.error_trips += 1
         logger.info("[repeat] same error %s seen %d times", fingerprint, count)
-        return (
-            f"\n\n⚠ 同一个错误已经出现 {count} 次（{fingerprint}）。"
+        return tr_ui(
+            "\n\n⚠ 同一个错误已经出现 {count} 次（{fingerprint}）。"
             "继续用同样的方式重试不会有不同结果。按下面顺序判断：\n"
             "1. 先分清是「代码错了」还是「验证方式不对」——"
             "没有 pytest 用例时 `no tests ran` 不是代码错误，脚本式自测直接 "
             "`python <文件>` 跑；\n"
             "2. 别再反复重写测试文件或重复同一条命令，改看报错涉及的函数；\n"
-            "3. 仍无进展就用 ask_user 说明卡在哪，请用户给方向。"
+            "3. 仍无进展就用 ask_user 说明卡在哪，请用户给方向。",
+            count=count, fingerprint=fingerprint,
         )
 
     @staticmethod
@@ -166,13 +168,14 @@ class RepeatGuard:
         return f"{invoke.tool}\x00{payload}"
 
     def _hint(self, tool: str, count: int) -> str:
-        return (
-            f"\n\n⚠ 你已用**完全相同**的参数调用 `{tool}` {count} 次，"
-            f"返回值不会变化。不要再这样调用。\n"
-            f"请从下面选一个动作继续：\n"
-            f"1. 换参数 —— 读不同的文件 / 搜索不同的关键词；\n"
-            f"2. 换工具 —— 例如用 `grep` 定位而不要反复 `read_file` 整个文件；\n"
-            f"3. 或者停止探索，直接用上面已有的结果开始修改代码。"
+        return tr_ui(
+            "\n\n⚠ 你已用**完全相同**的参数调用 `{tool}` {count} 次，"
+            "返回值不会变化。不要再这样调用。\n"
+            "请从下面选一个动作继续：\n"
+            "1. 换参数 —— 读不同的文件 / 搜索不同的关键词；\n"
+            "2. 换工具 —— 例如用 `grep` 定位而不要反复 `read_file` 整个文件；\n"
+            "3. 或者停止探索，直接用上面已有的结果开始修改代码。",
+            tool=tool, count=count,
         )
 
 

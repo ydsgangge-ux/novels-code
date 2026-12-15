@@ -31,6 +31,10 @@ CHANGE_WORDS = (
     "删除", "移除", "重命名", "替换", "升级", "完善", "补全", "换掉", "画一个", "画个",
     "create", "write", "add ", "implement", "fix", "refactor", "update", "remove",
     "rename", "build ", "optimi", "generate", "rewrite",
+    # 英文祈使句的常见动词。缺了 "change"/"edit"/"make"，"change the title"
+    # 会被判成 unknown，护栏就不催模型动手。
+    "change", "edit", "make ", "modify", "delete", "set up", "configure",
+    "install", "convert", "replace", "clean up", "move ",
 )
 
 #: 给了参考物、要求"照着改"的说法：没写"修改"，但预期是产出改动。
@@ -55,22 +59,29 @@ ANSWER_WORDS = (
 IMPERATIVE_MARKERS = (
     "帮我", "帮忙", "请帮", "请你", "麻烦", "替我", "给我",
     "把", "去", "直接", "先", "然后", "再", "接着", "顺便",
+    # 英文礼貌请求：没有这些，"Can you fix this file?" 结尾的问号会把命令
+    # 判成提问，stop_guard 于是整轮不介入（该催也不催）。
+    "can you", "could you", "would you", "will you", "please",
+    "help me", "i want you to", "i need you to", "go ahead and",
 )
 
 #: 否定：动作词前面紧贴这些词，说明不是命令。
 NEGATION_MARKERS = (
     "不用", "不要", "别", "无需", "不必", "不需要", "不能", "没法",
+    "don't", "do not", "no need", "not necessary", "not required",
+    "never mind", "not ",
 )
 
 #: 疑问标记：紧贴动作词时，动作词是问题的一部分（“为什么修改”“怎么优化”）。
 QUESTION_MARKERS = (
     "为什么", "为啥", "怎么", "咋", "如何", "是什么", "什么意思", "怎么回事",
     "是否", "能不能", "可不可以", "要不要", "需不需要", "吗", "呢",
-    "why", "how", "what", "explain",
+    "why", "how", "what", "explain", "what's", "should i", "can i",
+    "is it", "are there", "does ", "do i ", "did you",
 )
 
 #: 句末祈使后缀：动作词后面跟着这些，说明是命令。
-IMPERATIVE_SUFFIXES = ("一下", "下", "吧", "呗", "谢谢", "好吗")
+IMPERATIVE_SUFFIXES = ("一下", "下", "吧", "呗", "谢谢", "好吗", "please")
 
 _CLAUSE_SEP = re.compile(r"[。！？!?；;\n，,]+")
 
@@ -238,6 +249,17 @@ task：需要查看/分析项目代码，或需要修改文件。典型是"分�
       "看看项目结构"、"梳理模块"、"修复这个 bug"、"创建一个页面"。
       同时包含提问和任务时，一律选 task。
 不确定时选 task——多看几个文件，比该看却没看要好。"""
+
+AI_INTENT_SYSTEM_PROMPT_EN = """You are an intent classifier. Output exactly one word: answer or task.
+
+answer: the question can be answered from existing knowledge without opening project files.
+        Typical: concept explanations, cause analysis, follow-ups about a known snippet.
+task: the request needs project files to be inspected or modified.
+      Typical: "analyse this project", "show the project structure", "review the modules",
+      "fix this bug", "create a page".
+      If a message contains both a question and a task, always choose task.
+
+When unsure, choose task — looking at a few more files is better than not looking."""
 
 
 def keyword_hint(text: str) -> tuple[str, list[str]]:

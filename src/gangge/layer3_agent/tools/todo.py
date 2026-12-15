@@ -114,7 +114,10 @@ class TodoState:
         if not self._todos:
             return ""
 
-        lines = ["## 当前任务列表\n"]
+        from gangge.i18n import get_language
+
+        english = get_language() == "en"
+        lines = ["## Current task list\n" if english else "## 当前任务列表\n"]
         for t in self._todos:
             status_icon = {
                 "completed": "✅",
@@ -126,13 +129,17 @@ class TodoState:
 
         pending = self.get_pending()
         if pending:
-            lines.append(f"\n剩余 {len(pending)} 个任务未完成。")
+            lines.append(
+                f"\n{len(pending)} tasks remaining." if english
+                else f"\n剩余 {len(pending)} 个任务未完成。"
+            )
         else:
-            lines.append("\n所有任务已完成！")
+            lines.append("\nAll tasks completed!" if english else "\n所有任务已完成！")
 
         current = self.get_current()
         if current:
-            lines.append(f"\n**当前任务**: {current['content']}")
+            label = "**Current task**" if english else "**当前任务**"
+            lines.append(f"\n{label}: {current['content']}")
 
         return "\n".join(lines)
 

@@ -32,6 +32,7 @@ _LANG_FILES = {
 
 _data: dict[str, dict[str, str]] = {}
 _current_lang: str = "zh"
+_ui_en: dict[str, str] | None = None
 
 
 def _detect_language() -> str:
@@ -101,6 +102,72 @@ def t(key: str, **kwargs: Any) -> str:
         try:
             text = text.format(**kwargs)
         except (KeyError, IndexError):
+            pass
+    return text
+
+
+def _load_table(filename: str) -> dict[str, str]:
+    json_path = Path(__file__).parent / filename
+    try:
+        with open(json_path, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def _load_ui_en() -> dict[str, str]:
+    """载入"中文原文 → 英文"的界面文案映射。"""
+    global _ui_en
+    if _ui_en is None:
+        _ui_en = _load_table("ui_en.json")
+    return _ui_en
+
+
+_runtime_en: dict[str, str] | None = None
+
+
+def _load_runtime_en() -> dict[str, str]:
+    """载入守卫/运行时提示的英文映射（与界面文案分开，避免互相覆盖）。"""
+    global _runtime_en
+    if _runtime_en is None:
+        _runtime_en = _load_table("runtime_en.json")
+    return _runtime_en
+
+
+_tool_desc_en: dict[str, str] | None = None
+
+
+def tool_desc(name: str, fallback: str) -> str:
+    """工具描述的语言切换：英文模式下按工具名取英文，缺失则保留原文。"""
+    global _tool_desc_en
+    if _current_lang != "en":
+        return fallback
+    if _tool_desc_en is None:
+        json_path = Path(__file__).parent / "tool_desc_en.json"
+        try:
+            with open(json_path, encoding="utf-8") as f:
+                _tool_desc_en = json.load(f)
+        except Exception:
+            _tool_desc_en = {}
+    return _tool_desc_en.get(name, fallback)
+
+
+def tr_ui(text: str, **kwargs: Any) -> str:
+    """按当前语言翻译一段中文原文。
+
+    和 :func:`t` 不同，这里用**中文原文本身**当键：调用点保留可读的中文，
+    英文缺失时原样返回，所以中文行为与改动前逐字一致。适用于散布在界面、
+    守卫提示、运行时通知里的大量字面量。
+
+    支持命名占位符：``tr_ui("节点: {n}", n=3)``。格式失败时返回未格式化的文本，
+    不会因为某个占位符拼错而抛异常。
+    """
+    if _current_lang == "en":
+        text = _load_runtime_en().get(text) or _load_ui_en().get(text, text)
+    if kwargs:
+        try:
+            text = text.format(**kwargs)
+        except (KeyError, IndexError, ValueError):
             pass
     return text
 

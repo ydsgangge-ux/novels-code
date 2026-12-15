@@ -59,9 +59,11 @@ class BaseTool(ABC):
 
     def to_definition(self) -> ToolDefinition:
         """Convert to ToolDefinition for LLM API."""
+        from gangge.i18n import tool_desc
+
         return ToolDefinition(
             name=self.name,
-            description=self.description,
+            description=tool_desc(self.name, self.description),
             input_schema=self.input_schema,
         )
 

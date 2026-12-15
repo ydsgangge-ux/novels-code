@@ -183,6 +183,19 @@ class TestWeakModelRecovery:
         assert "STUBBORN_FACT_42" in nudged.output
 
     @pytest.mark.asyncio
+    async def test_qa_answer_is_written_back_to_history(self, harness):
+        """问答轮也要把回答写回 messages，否则会话库只存下提问。"""
+        build, _target, _ctx = harness
+        llm = ScriptedLLM([_final("答案是 42")])
+        messages = [Message(role=Role.USER, content="为什么？")]
+
+        result = await build(llm).run(messages)
+
+        assert result.completion_reason == "single_turn_answer"
+        assert [m.role for m in messages] == [Role.USER, Role.ASSISTANT]
+        assert "答案是 42" in messages[-1].get_text()
+
+    @pytest.mark.asyncio
     async def test_the_loop_still_finishes_when_the_model_keeps_failing(self, harness):
         build, _target, _ctx = harness
         llm = ScriptedLLM([

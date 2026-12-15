@@ -34,6 +34,7 @@ import logging
 import re
 from typing import Any
 
+from gangge.i18n import get_language, tr_ui
 from gangge.runtime import events
 from gangge.runtime.context import Context, Inject
 
@@ -141,16 +142,19 @@ class SchemaGuard:
             return next(invoke)
 
         self.rejections += 1
+        separator = ", " if get_language() == "en" else "、"
         lines = [
-            f"❌ 工具 \"{invoke.tool}\" 不存在。",
-            "你是不是想用：" + "、".join(f"`{c}`" for c in close),
+            tr_ui('❌ 工具 "{name}" 不存在。', name=invoke.tool),
+            tr_ui("你是不是想用：") + separator.join(f"`{c}`" for c in close),
         ]
         if len(close) == 1:
             best = self.ctx.tools.get(close[0])
             example = _example(getattr(best, "input_schema", {}) or {})
             if example:
-                lines.append(f"正确示例：{close[0]}({_dump(example)})")
-        lines.append("请用正确的工具名重新调用，不要重复调用不存在的工具。")
+                lines.append(
+                    tr_ui("正确示例：{tool}({args})", tool=close[0], args=_dump(example))
+                )
+        lines.append(tr_ui("请用正确的工具名重新调用，不要重复调用不存在的工具。"))
         logger.info("[schema] unknown tool %r → suggested %s", invoke.tool, close)
         return invoke.veto("\n".join(lines))
 
@@ -215,7 +219,9 @@ class SchemaGuard:
 
         missing = [key for key in required if args.get(key) in (None, "")]
         if missing:
-            problems.append("缺少必填字段: " + ", ".join(f'"{m}"' for m in missing))
+            problems.append(
+                tr_ui("缺少必填字段: {fields}", fields=", ".join(f'"{m}"' for m in missing))
+            )
 
         for key, value in args.items():
             spec = props.get(key)
@@ -224,7 +230,10 @@ class SchemaGuard:
             wanted = spec.get("type")
             if wanted and not _type_ok(value, wanted):
                 problems.append(
-                    f'字段 "{key}" 类型应为 {wanted}，实际收到 {_describe(value)}'
+                    tr_ui(
+                        '字段 "{key}" 类型应为 {wanted}，实际收到 {actual}',
+                        key=key, wanted=wanted, actual=_describe(value),
+                    )
                 )
 
         return problems
@@ -242,27 +251,29 @@ class SchemaGuard:
         props: dict[str, Any] = schema.get("properties") or {}
         required = set(schema.get("required") or [])
 
-        lines = [f"❌ 参数校验失败：{tool_name}"]
+        lines = [tr_ui("❌ 参数校验失败：{tool}", tool=tool_name)]
         for problem in problems:
             lines.append(f"   • {problem}")
 
         lines.append("")
-        lines.append("这个工具接受的参数：")
+        lines.append(tr_ui("这个工具接受的参数："))
         for key, spec in props.items():
-            tag = "必填" if key in required else "可选"
+            tag = tr_ui("必填" if key in required else "可选")
             desc = str(spec.get("description") or "").split("\n")[0][:50]
             default = spec.get("default")
-            extra = f"，默认 {default!r}" if default is not None else ""
+            extra = (
+                tr_ui("，默认 {default}", default=repr(default))
+                if default is not None
+                else ""
+            )
             lines.append(f"   - {key} ({spec.get('type', 'any')}, {tag}){extra}  {desc}")
 
         lines.append("")
-        lines.append(
-            "你实际传入：" + _dump(given)
-        )
+        lines.append(tr_ui("你实际传入：") + _dump(given))
         example = _example(schema)
         if example:
-            lines.append("正确示例：" + _dump(example))
-            lines.append("请只使用上面列出的字段名，修正后重新调用这个工具。")
+            lines.append(tr_ui("正确示例：") + _dump(example))
+            lines.append(tr_ui("请只使用上面列出的字段名，修正后重新调用这个工具。"))
         return "\n".join(lines)
 
 
@@ -342,17 +353,17 @@ def _type_ok(value: Any, wanted: str) -> bool:
 
 def _describe(value: Any) -> str:
     if isinstance(value, str):
-        return f"字符串 ({value[:40]!r})"
+        return tr_ui("字符串 ({value})", value=repr(value[:40]))
     if isinstance(value, bool):
-        return "布尔值"
+        return tr_ui("布尔值")
     if isinstance(value, int):
-        return "整数"
+        return tr_ui("整数")
     if isinstance(value, float):
-        return "小数"
+        return tr_ui("小数")
     if isinstance(value, list):
-        return "数组"
+        return tr_ui("数组")
     if isinstance(value, dict):
-        return "对象"
+        return tr_ui("对象")
     return type(value).__name__
 
 
@@ -375,6 +386,20 @@ _PLACEHOLDERS = {
     "include": "*.py",
 }
 
+_PLACEHOLDER_EN = {
+    "文件内容": "file content",
+    "需要用户确认的问题": "the question to ask the user",
+    "要被替换的原文": "text to replace",
+    "替换后的新文本": "replacement text",
+}
+
+
+def _placeholder_value(key: str) -> str:
+    value = _PLACEHOLDERS[key]
+    if get_language() == "en":
+        return _PLACEHOLDER_EN.get(value, value)
+    return value
+
 
 def _example(schema: dict[str, Any]) -> dict[str, Any]:
     """Synthesise a callable example from the schema's required fields."""
@@ -384,7 +409,7 @@ def _example(schema: dict[str, Any]) -> dict[str, Any]:
     for key in required:
         spec = props.get(key) or {}
         if key in _PLACEHOLDERS:
-            example[key] = _PLACEHOLDERS[key]
+            example[key] = _placeholder_value(key)
         else:
             example[key] = _placeholder_for(spec.get("type"), key)
     # Include at most one optional field so the example stays short.
@@ -392,7 +417,7 @@ def _example(schema: dict[str, Any]) -> dict[str, Any]:
         if key in example:
             continue
         if key in _PLACEHOLDERS and spec.get("default") is None and len(example) < 3:
-            example[key] = _PLACEHOLDERS[key]
+            example[key] = _placeholder_value(key)
             break
     return example
 
