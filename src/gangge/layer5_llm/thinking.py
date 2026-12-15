@@ -11,6 +11,8 @@
     MiMo         thinking.type = enabled | disabled（只有开关，没有档位）
     SiliconFlow  enable_thinking（仅托管的 Qwen3 支持）
     Ollama       think = true/false，gpt-oss 支持 low/medium/high
+    自建 Qwen    chat_template_kwargs.enable_thinking = true/false
+                 （vLLM / SGLang / llama.cpp 这一系；自定义厂商也走这条）
     DeepSeek     没有强度参数：思考由模型决定（chat / reasoner）
     其余厂商     没有公开参数，返回 supported=False 并说明原因
 
@@ -296,7 +298,7 @@ def _plan_ollama(level: str, model: str, max_tokens: int) -> ThinkingPlan:
             extra_body={"think": effort},
             note="gpt-oss 支持 low/medium/high，无法完全关闭",
         )
-    if any(tag in lowered for tag in ("deepseek-r1", "qwq", "qwen3")):
+    if any(tag in lowered for tag in ("deepseek-r1", "qwq", "qwen3", "qwen4")):
         return ThinkingPlan(
             True,
             level,
@@ -306,6 +308,35 @@ def _plan_ollama(level: str, model: str, max_tokens: int) -> ThinkingPlan:
     return ThinkingPlan(
         False, level, note="该本地模型没有公开的 think 参数"
     )
+
+
+def _plan_local_switch(label: str):
+    """vLLM / SGLang / llama.cpp 这类自建服务：Qwen3/4 用 chat_template_kwargs。
+
+    这些引擎的 Qwen 模板只有一个 ``enable_thinking`` 布尔开关，没有 low/high
+    档位；把非 off 档统一映射成 true，并在 note 里说清楚。其他模型族仍然
+    返回不支持——宁可让用户用 LLM_EXTRA_BODY 手填，也不要瞎发字段换 400。
+     """
+
+    def _handler(level: str, model: str, max_tokens: int) -> ThinkingPlan:
+        lowered = model.lower()
+        if not ("qwen3" in lowered or "qwen4" in lowered):
+            return ThinkingPlan(
+                False,
+                level,
+                note=(
+                    f"{label} 未识别出思考开关；Qwen3/Qwen4 走 chat_template_kwargs，"
+                    "其他模型可用 LLM_EXTRA_BODY 手工传"
+                ),
+            )
+        return ThinkingPlan(
+            True,
+            level,
+            extra_body={"chat_template_kwargs": {"enable_thinking": level != "off"}},
+            note="本地 Qwen 只有开/关，没有强度档位",
+        )
+
+    return _handler
 
 
 def _plan_deepseek(level: str, model: str, max_tokens: int) -> ThinkingPlan:
@@ -338,11 +369,13 @@ _HANDLERS = {
     "siliconflow": _plan_siliconflow,
     "zhipu": _plan_zhipu,
     "ollama": _plan_ollama,
+    "llamacpp": _plan_local_switch("llama.cpp"),
+    "lmstudio": _plan_local_switch("LM Studio"),
     "deepseek": _plan_deepseek,
     "moonshot": _plan_unsupported("Moonshot"),
     "baichuan": _plan_unsupported("百川"),
     "yi": _plan_unsupported("零一万物"),
     "minimax": _plan_unsupported("MiniMax"),
     "stepfun": _plan_unsupported("阶跃星辰"),
-    "custom": _plan_unsupported("自定义厂商"),
+    "custom": _plan_local_switch("自定义厂商"),
 }

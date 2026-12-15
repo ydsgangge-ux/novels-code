@@ -9249,6 +9249,16 @@ class GanggeDesktop(QMainWindow):
 
         # 思考强度交给各适配器按厂商落地（thinking.py），这里只负责把档位传下去。
         thinking_level = self._thinking_level()
+        # 本地 Qwen 没有"思考版模型"可换，勾选框对它本来是无操作。这里把它
+        # 映射成 enable_thinking=true；未勾选时保持 default（不干预），免得
+        # 默认就把本地模型的思考关掉。显式选了档位时仍以下拉为准。
+        if (
+            self._thinking_mode_cb.isChecked()
+            and thinking_level == "default"
+            and provider_key in ("custom", "llamacpp", "lmstudio", "ollama")
+            and ("qwen3" in model.lower() or "qwen4" in model.lower())
+        ):
+            thinking_level = "medium"
 
         if provider_key == "anthropic":
             if not api_key:
