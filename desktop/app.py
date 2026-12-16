@@ -6203,6 +6203,21 @@ class GanggeDesktop(QMainWindow):
         self._stats_label.setStyleSheet("color:#8b949e;font-size:11px;padding:2px 8px;")
         sb.addPermanentWidget(self._stats_label)
 
+        # Context window usage (updated from per-round metrics)
+        self._ctx_label = QLabel(tr_ui("上下文"))
+        self._ctx_label.setStyleSheet("color:#8b949e;font-size:11px;padding:2px 4px 2px 8px;")
+        self._ctx_label.setToolTip(tr_ui("本轮输入 token 占模型上下文窗口的比例"))
+        sb.addPermanentWidget(self._ctx_label)
+        self._ctx_bar = QProgressBar()
+        self._ctx_bar.setRange(0, 100)
+        self._ctx_bar.setValue(0)
+        self._ctx_bar.setFormat("%p%")
+        self._ctx_bar.setMaximumWidth(110)
+        self._ctx_bar.setMaximumHeight(14)
+        self._ctx_bar.setToolTip(tr_ui("本轮输入 token 占模型上下文窗口的比例"))
+        self._ctx_style(0)
+        sb.addPermanentWidget(self._ctx_bar)
+
         # Right: progress bar
         self._status_progress = QProgressBar()
         self._status_progress.setMaximumWidth(120)
@@ -7165,7 +7180,7 @@ class GanggeDesktop(QMainWindow):
 
         _out = QComboBox()
         _out.setEditable(True)
-        for _v in (8_192, 16_384, 32_768, 65_536, 131_072):
+        for _v in (8_192, 16_384, 32_768, 65_536, 131_072, 393_216):
             _out.addItem(_format_token_count(_v), _v)
         _out.setCurrentText(_format_token_count(self._max_output_tokens()))
         _out.setToolTip(tr_ui('单次回复最多输出多少 token（思考型模型的思考也算在内）。'))
@@ -9420,6 +9435,8 @@ class GanggeDesktop(QMainWindow):
         self._status_progress.setVisible(True)
         self._status_progress.setRange(0, 0)
         self._stats_label.setText("")
+        self._ctx_bar.setValue(0)
+        self._ctx_style(0)
         self._timer_label.setText("⏱ 00:00")
         self._start_time = time.monotonic()
         from PyQt6.QtCore import QTimer
@@ -9565,6 +9582,8 @@ class GanggeDesktop(QMainWindow):
         self._status_progress.setVisible(True)
         self._status_progress.setRange(0, 0)
         self._stats_label.setText("")
+        self._ctx_bar.setValue(0)
+        self._ctx_style(0)
         self._timer_label.setText("⏱ 00:00")
 
         # Start elapsed timer
@@ -9871,6 +9890,45 @@ class GanggeDesktop(QMainWindow):
 
         self._worker._permission_event.set()
 
+    def _ctx_style(self, pct: int) -> None:
+        """上下文进度条配色：正常绿 / 偏高黄 / 接近上限红。"""
+        if pct >= 90:
+            color = "#f85149"
+        elif pct >= 70:
+            color = "#d29922"
+        else:
+            color = "#3fb950"
+        self._ctx_bar.setStyleSheet(
+            "QProgressBar{background:#21262d;border:1px solid #30363d;border-radius:6px;"
+            "text-align:center;color:#c9d1d9;font-size:10px;height:14px;}"
+            f"QProgressBar::chunk{{background:{color};border-radius:5px;}}"
+        )
+
+    def _update_context_meter(self, data: dict) -> None:
+        """用每轮指标刷新状态栏的上下文占用进度条。"""
+        try:
+            window = int(data.get("context_window") or getattr(self, "_ctx_window", 0) or 0)
+            used = int(data.get("input_tokens") or 0)
+            if used <= 0:
+                # 本地/兼容服务偶尔不返回 usage，用提示词字符数粗估，别让条一直空着
+                chars = int(data.get("total_prompt_chars") or 0)
+                used = chars // 3 if chars > 0 else 0
+            if window <= 0:
+                return
+            if used <= 0 and data.get("usage_ratio") is not None:
+                # 压缩事件这类没有 input_tokens 的指标：用比例还原占用量
+                used = int(round(float(data["usage_ratio"]) * window))
+            self._ctx_window = window
+            pct = int(round(max(0.0, min(1.0, used / window)) * 100))
+            self._ctx_bar.setValue(pct)
+            self._ctx_style(pct)
+            self._ctx_bar.setToolTip(
+                tr_ui("上下文占用 {pct}%：{used:,} / {window:,} token",
+                      pct=pct, used=used, window=window)
+            )
+        except Exception:
+            pass
+
     def _on_experimental_metrics(self, data: dict):
         """Receive per-round metrics from worker thread and update Experimental panel."""
         try:
@@ -9880,6 +9938,7 @@ class GanggeDesktop(QMainWindow):
             self._experimental_panel.update_metrics(data)
         except Exception:
             pass
+        self._update_context_meter(data)
 
     def _on_tool_call(self, tool_name: str, output: str, is_error: bool, diff: str):
         self._tool_panel.add_entry(tool_name, output, is_error, diff)

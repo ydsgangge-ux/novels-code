@@ -253,6 +253,9 @@ class WebSession:
     provider_override: str = ""
     #: 覆盖单次输出上限；0 = 跟随 .env 里的 MAX_TOKENS。
     max_tokens: int = 0
+    #: 最近一轮的上下文占用（用于界面进度条/刷新后还原）。
+    context_used: int = 0
+    context_window: int = 0
     #: 当前连着的 SSE 客户端数；为 0 时事件会堆在 queue 里没人消费。
     listeners: int = 0
 
@@ -277,6 +280,8 @@ class WebSession:
             "model": self.model_override or _resolve_model(self.provider_override or None),
             # 界面上直接显示生效值，用户不用去翻 .env 才知道当前是多少
             "max_tokens": self.max_tokens or _default_max_tokens(),
+            "context_used": self.context_used,
+            "context_window": self.context_window,
         }
 
 
@@ -303,6 +308,7 @@ def _db() -> Any:
 _REPLAYABLE = {
     "user", "text", "thinking", "tool", "tool_result",
     "status_msg", "done", "error", "todos", "queued", "attachments",
+    "context",
 }
 _MAX_EVENTS = 4000
 
@@ -526,6 +532,43 @@ async def _run_session(
             bundle.record(event)
 
     bundle.loop.set_stream_callback(stream_cb)
+
+    # 每轮 token 指标 → 前端上下文进度条（不改 loop 主流程）
+    from gangge.layer3_agent.progress_emitter import EventType as _Evt
+
+    def _on_metrics_event(event: Any) -> None:
+        if getattr(event, "type", None) != _Evt.METRICS:
+            return
+        data = dict(getattr(event, "data", {}) or {})
+        window = int(data.get("context_window") or session.context_window or 0)
+        used = int(data.get("input_tokens") or 0)
+        ratio = data.get("usage_ratio")
+        if used <= 0:
+            # 个别兼容服务不返回 usage：用提示词字符数粗估，条不至于一直空着
+            chars = int(data.get("total_prompt_chars") or 0)
+            used = chars // 3 if chars > 0 else 0
+            if used and window > 0:
+                ratio = used / window
+        if window > 0:
+            session.context_window = window
+        if used > 0:
+            session.context_used = used
+        elif ratio is not None and window > 0:
+            session.context_used = int(round(float(ratio) * window))
+        if window <= 0 and not used:
+            return
+        if ratio is None and window > 0:
+            ratio = session.context_used / window
+        _push(
+            session,
+            "context",
+            used=session.context_used,
+            window=session.context_window,
+            ratio=float(ratio or 0.0),
+            round=data.get("round", 0),
+        )
+
+    bundle.loop.emitter.subscribe(_on_metrics_event)
     bundle.record({"kind": "task", "text": text[:500], "workspace": session.workspace})
 
     try:
@@ -912,8 +955,9 @@ async def update_config(sid: str, body: SessionConfig) -> dict:
     if body.model is not None:
         session.model_override = body.model.strip()
     if body.max_tokens is not None:
-        # 0 表示恢复默认（跟随 .env）；上限给足，但挡住明显的误输入
-        session.max_tokens = max(0, min(int(body.max_tokens), 262_144))
+        # 0 表示恢复默认（跟随 .env）；上限给足（DeepSeek V4 支持 384K 输出），
+        # 但挡住明显的误输入。
+        session.max_tokens = max(0, min(int(body.max_tokens), 393_216))
     return session.snapshot()
 
 

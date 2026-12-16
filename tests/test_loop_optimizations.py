@@ -134,6 +134,11 @@ def test_exact_match_has_no_tilde():
     assert estimate_cost("deepseek", "deepseek-chat", 1000, 1000) == "¥0.003"
 
 
+def test_deepseek_flash_preset_has_exact_price():
+    assert estimate_cost("deepseek", "deepseek-flash", 1000, 1000) == "¥0.003"
+    assert estimate("deepseek", "deepseek-flash", 1000, 0).source == "exact"
+
+
 def test_version_variant_falls_back_to_prefix():
     # glm-4.7-flash 没在表里，但 glm-4-flash 在
     cost = estimate_cost("zhipu", "glm-4.7-flash", 1_000_000, 0)

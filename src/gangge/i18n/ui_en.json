@@ -365,5 +365,8 @@
   "🖼️ 自动加载图片附件: {name}\n": "🖼️ Automatically loaded image attachment: {name}\n",
   "⚠️ 无法加载图片 {name}: {e}\n": "⚠️ Could not load image {name}: {e}\n",
   "📖 请在聊天窗口描述新篇章的背景和任务目标，AI 将自动生成。\n例如：「这是第2个篇章，主角团来到新大陆，要寻找传说中的宝藏」": "📖 Describe the new arc's background and goal in the chat; the AI will generate it.\nExample: \"This is the second arc; the party reaches a new continent to find a legendary treasure.\"",
-  "尚未导入参考小说，请先点击「导入参考小说」按钮": "No reference novel imported yet; click “Import reference novel” first"
+  "尚未导入参考小说，请先点击「导入参考小说」按钮": "No reference novel imported yet; click “Import reference novel” first",
+  "上下文": "Context",
+  "本轮输入 token 占模型上下文窗口的比例": "Share of the model context window used by this round's input tokens",
+  "上下文占用 {pct}%：{used:,} / {window:,} token": "Context usage {pct}%: {used:,} / {window:,} tokens"
 }

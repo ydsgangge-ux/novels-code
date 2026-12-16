@@ -24,7 +24,7 @@ import threading
 import time
 from pathlib import Path
 
-from PyQt6.QtCore import QPoint, QRect, QSettings, Qt, QThread, QTimer, QUrl, pyqtSignal
+from PyQt6.QtCore import QPoint, QRect, QSettings, QSize, Qt, QThread, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import (
     QColor,
     QDesktopServices,
@@ -523,12 +523,29 @@ class PetWindow(QWidget):
         self.set_state("idle", force=True)
 
     # ── 位置 ──
+    @staticmethod
+    def _pos_is_visible(pos: QPoint, size: int) -> bool:
+        """保存的位置是否还在某块屏幕里。
+
+        换了显示器、改了分辨率或缩放比例后，旧坐标可能落到所有屏幕之外，
+        窗口其实显示着、只是根本看不见——必须丢弃旧坐标回到默认角落。
+        """
+        rect = QRect(pos, QSize(size, size))
+        for screen in QApplication.screens():
+            visible = rect.intersected(screen.availableGeometry())
+            if visible.width() >= 40 and visible.height() >= 40:
+                return True
+        return False
+
     def _restore_pos(self):
         pos = self._settings.value("pet/pos", None)
         if pos is not None:
             try:
-                self.move(pos)
-                return
+                target = pos if isinstance(pos, QPoint) else QPoint(pos)
+                if self._pos_is_visible(target, self.width()):
+                    self.move(target)
+                    return
+                self._settings.remove("pet/pos")
             except Exception:
                 pass
         screen = QApplication.primaryScreen()

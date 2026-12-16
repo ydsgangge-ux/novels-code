@@ -231,6 +231,25 @@
   .composer.dragover { outline: 2px dashed var(--accent-dim); outline-offset: -6px; border-radius: 10px; }
   .attach-bar { display: none; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
   .attach-bar.show { display: flex; }
+  .ctx-meter {
+    display: flex; align-items: center; gap: 8px; margin-bottom: 6px;
+    font-size: 11.5px; color: var(--muted);
+  }
+  .ctx-meter .ctx-label { white-space: nowrap; }
+  .ctx-meter .ctx-track {
+    flex: 1; height: 5px; background: var(--panel-3); border-radius: 999px;
+    overflow: hidden; display: block;
+  }
+  .ctx-meter .ctx-fill {
+    display: block; height: 100%; width: 0%; background: var(--ok);
+    border-radius: 999px; transition: width .25s ease;
+  }
+  .ctx-meter.warn .ctx-fill { background: var(--warn); }
+  .ctx-meter.danger .ctx-fill { background: var(--err); }
+  .ctx-meter .ctx-val {
+    font-family: var(--mono); font-size: 11px; min-width: 112px;
+    text-align: right; white-space: nowrap;
+  }
   .att-chip {
     display: inline-flex; align-items: center; gap: 6px; max-width: 260px;
     background: var(--panel-2); border: 1px solid var(--border); border-radius: 14px;
@@ -640,6 +659,11 @@ function mountSession(s) {
     <div class="stream"><div class="stream-inner"></div></div>
     <div class="composer"><div class="composer-inner">
       <div class="attach-bar"></div>
+      <div class="ctx-meter" title="本轮输入 token 占模型上下文窗口的比例">
+        <span class="ctx-label">上下文</span>
+        <span class="ctx-track"><span class="ctx-fill"></span></span>
+        <span class="ctx-val">—</span>
+      </div>
       <textarea placeholder="描述任务…（Ctrl+Enter 发送，也可把文件拖进来）"></textarea>
       <div class="composer-row">
         <button class="attach" title="添加附件：Word / Excel / PPT / PDF / 图片 / 文本">📎</button>
@@ -668,6 +692,14 @@ function mountSession(s) {
     autoAllow: pane.querySelector(".auto-allow"),
     maxRounds: pane.querySelector(".max-rounds"),
     maxTokens: pane.querySelector(".max-tokens"),
+    ctxMeter: pane.querySelector(".ctx-meter"),
+    ctxFill: pane.querySelector(".ctx-fill"),
+    ctxVal: pane.querySelector(".ctx-val"),
+    context: {
+      used: Number(s.context_used || 0),
+      window: Number(s.context_window || 0),
+      ratio: s.context_window ? Number(s.context_used || 0) / Number(s.context_window) : 0,
+    },
     modelSel: pane.querySelector(".model-select"),
     providerSel: pane.querySelector(".provider-select"),
     todos: [], stats: { input: 0, output: 0, rounds: 0, elapsed: 0, cost: "" },
@@ -684,6 +716,7 @@ function mountSession(s) {
   const provId = s.provider || MODEL_INFO.current_provider || (MODEL_INFO.providers[0] || {}).id || "";
   fillProviderSelect(entry.providerSel, provId);
   fillModelSelect(entry.modelSel, provId, s.model || "");
+  updateContextMeter(entry);
   // 换厂商时模型清单要跟着换；同一家的模型名不通用
   entry.providerSel.onchange = () => fillModelSelect(entry.modelSel, entry.providerSel.value, "");
   // ── 附件：点按钮选、或直接把文件拖进输入区 ──
@@ -936,6 +969,22 @@ function handle(id, ev, replay = false) {
       if (activeId === id) renderRail();
       break;
 
+    case "context": {
+      const prev = s.context || { used: 0, window: 0, ratio: 0 };
+      const window = Number(ev.window || ev.context_window || prev.window || 0);
+      let used = ev.used != null ? Number(ev.used)
+        : (ev.input_tokens != null ? Number(ev.input_tokens) : prev.used);
+      let ratio = ev.ratio;
+      if ((used == null || isNaN(used)) || used <= 0) used = prev.used || 0;
+      if (ratio == null || isNaN(Number(ratio))) {
+        ratio = window > 0 ? used / window : 0;
+      }
+      s.context = { used, window, ratio: Number(ratio) || 0 };
+      updateContextMeter(s);
+      if (activeId === id && railTab === "stats") renderRail();
+      break;
+    }
+
     case "done": {
       s.lastText = null;
       s.running = false;
@@ -1107,6 +1156,22 @@ function updateStatus(id, status) {
   refreshTabLight();
 }
 
+function updateContextMeter(s) {
+  if (!s || !s.ctxMeter) return;
+  const c = s.context || { used: 0, window: 0, ratio: 0 };
+  const pct = Math.max(0, Math.min(100, Math.round((c.ratio || 0) * 100)));
+  const has = Number(c.window) > 0 && Number(c.used) > 0;
+  s.ctxFill.style.width = has ? pct + "%" : "0%";
+  s.ctxVal.textContent = has
+    ? `${pct}% · ${fmtNum(c.used)} / ${fmtNum(c.window)}`
+    : "—";
+  s.ctxMeter.classList.toggle("warn", has && pct >= 70 && pct < 90);
+  s.ctxMeter.classList.toggle("danger", has && pct >= 90);
+  s.ctxMeter.title = has
+    ? `本轮输入 ${c.used} tokens，占上下文窗口 ${c.window} tokens 的 ${pct}%`
+    : "本轮输入 token 占模型上下文窗口的比例";
+}
+
 function renderPills() {
   const pills = $("pills");
   const s = activeId ? sessions.get(activeId) : null;
@@ -1248,6 +1313,8 @@ function renderRail() {
     }).join("");
   } else {
     const total = s.stats.input + s.stats.output;
+    const c = s.context || { used: 0, window: 0, ratio: 0 };
+    const cPct = (c.window > 0 && c.used > 0) ? Math.round((c.ratio || 0) * 100) : null;
     body.innerHTML = `
       <div class="stat-row"><span>状态</span><span>${s.status}</span></div>
       <div class="stat-row"><span>累计轮次</span><span>${s.stats.rounds}</span></div>
@@ -1255,6 +1322,7 @@ function renderRail() {
       <div class="stat-row"><span>输入 token</span><span>${fmtNum(s.stats.input)}</span></div>
       <div class="stat-row"><span>输出 token</span><span>${fmtNum(s.stats.output)}</span></div>
       <div class="stat-row"><span>合计 token</span><span>${fmtNum(total)}</span></div>
+      <div class="stat-row"><span>上下文占用</span><span>${cPct == null ? "—" : `${cPct}% · ${fmtNum(c.used)} / ${fmtNum(c.window)}`}</span></div>
       <div class="stat-row"><span>最近一轮花费</span><span>${escapeHtml(s.stats.cost || "—")}</span></div>
       <div class="stat-row"><span>工作目录</span></div>
       <div class="rail-empty" style="word-break:break-all">${escapeHtml(s.workspace)}</div>`;

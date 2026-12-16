@@ -12,11 +12,9 @@ PROVIDER_SPECS: dict[str, dict[str, Any]] = {
     "deepseek": {
         "label": "DeepSeek",
         "api_key_env": "DEEPSEEK_API_KEY",
-        "model_default": "deepseek-v4-flash",
+        "model_default": "deepseek-flash",
         "models": [
-            "deepseek-v4-pro", "deepseek-v4-flash",
-            "deepseek-chat", "deepseek-reasoner",
-            "deepseek-chat-v4", "deepseek-reasoner-v4",
+            "deepseek-flash", "deepseek-v4-pro",
         ],
         "base_url_editable": True,
         "base_url_default": "https://api.deepseek.com/v1",

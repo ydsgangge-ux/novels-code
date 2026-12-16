@@ -200,6 +200,24 @@ def test_models_endpoint_has_shape(client):
     assert "current" in data and "options" in data
 
 
+def test_deepseek_presets_are_flash_and_v4_pro():
+    from gangge.layer5_llm.providers import PROVIDER_SPECS
+
+    spec = PROVIDER_SPECS["deepseek"]
+    assert spec["models"] == ["deepseek-flash", "deepseek-v4-pro"]
+    assert spec["model_default"] == "deepseek-flash"
+
+
+def test_max_tokens_allows_384k(client, tmp_path):
+    sid = _new(client, tmp_path)
+    res = client.post(f"/api/sessions/{sid}/config", json={"max_tokens": 393_216})
+    assert res.status_code == 200
+    assert res.json()["max_tokens"] == 393_216
+
+    res = client.post(f"/api/sessions/{sid}/config", json={"max_tokens": 10_000_000})
+    assert res.json()["max_tokens"] == 393_216, "超过 384K 的要夹住"
+
+
 def test_turn_forwards_attachments_to_task_thread(monkeypatch, tmp_path):
     """上传的附件元信息必须进任务线程，否则 vision 按 image_name 找不到图。"""
     import threading

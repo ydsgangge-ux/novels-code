@@ -35,6 +35,7 @@ PRICING_TABLE = {
         # Cache-miss prices (cache-hit is 50x cheaper, not included here)
         "deepseek-chat":     {"input_cny": 0.001, "output_cny": 0.002},   # = $0.14/$0.28 per 1M
         "deepseek-reasoner": {"input_cny": 0.004, "output_cny": 0.016},   # = $0.55/$2.19 per 1M
+        "deepseek-flash":    {"input_cny": 0.001, "output_cny": 0.002},   # = $0.14/$0.28 per 1M
         "deepseek-v4-flash": {"input_cny": 0.001, "output_cny": 0.002},   # = $0.14/$0.28 per 1M
         "deepseek-v4-pro":   {"input_cny": 0.003, "output_cny": 0.006},   # = $0.435/$0.87 per 1M (75% discount)
     },
