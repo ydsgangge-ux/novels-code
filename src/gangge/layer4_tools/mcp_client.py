@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from gangge.i18n import tr_ui
 from gangge.layer5_llm.base import ToolDefinition
 
 logger = logging.getLogger(__name__)
@@ -212,20 +213,29 @@ class StdioMCPConnection:
             raw = self._lines.get(timeout=self.config.timeout)
         except queue.Empty:
             raise TimeoutError(
-                f"[MCP] {self.config.name} 在 {self.config.timeout}s 内无响应"
+                tr_ui(
+                    "[MCP] {name} 在 {seconds}s 内无响应",
+                    name=self.config.name, seconds=self.config.timeout,
+                )
             ) from None
         if not raw:
-            raise RuntimeError(f"[MCP] {self.config.name} 进程已退出")
+            raise RuntimeError(
+                tr_ui("[MCP] {name} 进程已退出", name=self.config.name)
+            )
         return raw
 
     def _write(self, payload: bytes) -> None:
         if self._proc is None or self._proc.stdin is None:
-            raise RuntimeError(f"[MCP] {self.config.name} 未连接")
+            raise RuntimeError(
+                tr_ui("[MCP] {name} 未连接", name=self.config.name)
+            )
         try:
             self._proc.stdin.write(payload)
             self._proc.stdin.flush()
         except (BrokenPipeError, OSError) as e:
-            raise RuntimeError(f"[MCP] {self.config.name} 写入失败: {e}") from e
+            raise RuntimeError(
+                tr_ui("[MCP] {name} 写入失败: {error}", name=self.config.name, error=e)
+            ) from e
 
     def _notify(self, method: str, params: dict) -> None:
         msg = {"jsonrpc": "2.0", "method": method, "params": params}
@@ -247,7 +257,9 @@ class StdioMCPConnection:
                 logger.debug(f"[MCP] 忽略通知: {msg.get('method')}")
                 continue
             if msg.get("error"):
-                raise RuntimeError(f"{method} 失败: {msg['error']}")
+                raise RuntimeError(
+                    tr_ui("{method} 失败: {error}", method=method, error=msg["error"])
+                )
             return msg
 
 

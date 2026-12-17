@@ -64,5 +64,12 @@
   "文档没有段落、表格或图片": "the document has no paragraphs, tables or images",
   "没有工作表": "no worksheets",
   "没有幻灯片": "no slides",
-  "PDF 没有页面": "the PDF has no pages"
+  "PDF 没有页面": "the PDF has no pages",
+  "ℹ️ {path} 共 {n} 行，本次任务已读过、文件未修改。正文不再重复，下面是它的结构目录：": "ℹ️ {path} has {n} lines and was already read in this task; the body is not repeated. Here is its outline:",
+  "改动直接 edit_file；确需某段正文就用 offset/limit 读该区间（同一区间再次请求会返回全文）。": "Use edit_file to change it; if you really need part of the body, read that range with offset/limit (requesting the same range again returns the full text).",
+  "[MCP] {name} 在 {seconds}s 内无响应": "[MCP] {name} did not respond within {seconds}s",
+  "[MCP] {name} 进程已退出": "[MCP] {name} process has exited",
+  "[MCP] {name} 未连接": "[MCP] {name} is not connected",
+  "[MCP] {name} 写入失败: {error}": "[MCP] {name} write failed: {error}",
+  "{method} 失败: {error}": "{method} failed: {error}"
 }

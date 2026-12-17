@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from gangge.i18n import tr_ui
 from gangge.layer3_agent.tools.base import BaseTool, ToolResult
 
 # ── 文本读写：保留编码、BOM 和换行风格 ─────────────────────────
@@ -287,13 +288,18 @@ class ReadFileTool(BaseTool):
                         self._read_cache[cache_key] = (
                             cached[0], cached[1], cached[2], cached[3], cached[4] + 1,
                         )
+                        head = tr_ui(
+                            "ℹ️ {path} 共 {n} 行，本次任务已读过、文件未修改。"
+                            "正文不再重复，下面是它的结构目录：",
+                            path=path, n=cached[2],
+                        )
+                        tail = tr_ui(
+                            "改动直接 edit_file；确需某段正文就用 offset/limit 读该区间"
+                            "（同一区间再次请求会返回全文）。"
+                        )
                         return ToolResult(
                             output=(
-                                f"ℹ️ {path} 共 {cached[2]} 行，本次任务已读过、文件未修改。"
-                                "正文不再重复，下面是它的结构目录：\n"
-                                f"{_outline_of(preview)}\n\n"
-                                "改动直接 edit_file；确需某段正文就用 offset/limit 读该区间"
-                                "（同一区间再次请求会返回全文）。"
+                                f"{head}\n{_outline_of(preview)}\n\n{tail}"
                             ),
                             metadata={"total_lines": cached[2], "duplicate_read": True},
                         )
