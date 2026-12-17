@@ -6,7 +6,19 @@
 
 from __future__ import annotations
 
+import zipfile
+
+import pytest
+
 import gangge.attachments as att
+
+
+def _make_zip(tmp_path, entries: dict[str, bytes | str], name: str = "参考材料.zip"):
+    p = tmp_path / name
+    with zipfile.ZipFile(p, "w") as zf:
+        for arc, data in entries.items():
+            zf.writestr(arc, data)
+    return p
 
 
 def test_office_formats_are_recognised():
@@ -73,3 +85,75 @@ def test_describe_without_path_still_lists_name():
     text = att.describe([{"name": "a.xlsx", "kind": "office"}])
     assert "a.xlsx" in text
     assert "office_read" in text
+
+
+def test_archive_kind_and_label():
+    assert att.kind_of("参考.zip") == "archive"
+    assert att.kind_of("参考.ZIP") == "archive"
+    assert att.label_of("参考.zip") == "压缩包"
+    assert "解压" in att.read_hint("archive")
+    # 识别但明确不支持，给用户可操作的提示而不是当成未知格式
+    assert att.kind_of("老稿.rar") == "archive_unsupported"
+    assert att.kind_of("老稿.7z") == "archive_unsupported"
+
+
+def test_extract_archive_keeps_only_supported_files(tmp_path):
+    z = _make_zip(tmp_path, {
+        "小说/第一章.txt": "第一章正文",
+        "小说/大纲.md": "# 大纲",
+        "__MACOSX/._junk.txt": "meta",
+        "封面.exe": b"MZ",
+        "嵌套.zip": b"PK",
+        "旧稿.doc": b"old",
+        "手稿/第二章.txt": "第二章正文",
+    })
+    result = att.extract_archive(z, tmp_path / "out")
+
+    assert {f.arcname for f in result.files} == {
+        "小说/第一章.txt", "小说/大纲.md", "手稿/第二章.txt",
+    }
+    assert all(f.kind == "text" for f in result.files)
+    by_name = {f.arcname: f.path for f in result.files}
+    assert by_name["小说/第一章.txt"].read_text(encoding="utf-8") == "第一章正文"
+    assert result.ignored == 2  # __MACOSX 元数据 + .exe
+    assert len(result.skipped) == 2  # 嵌套压缩包 + 旧版 Office
+    assert any("嵌套压缩包" in s for s in result.skipped)
+    assert any("旧版 Office" in s for s in result.skipped)
+
+
+def test_extract_archive_blocks_path_traversal(tmp_path):
+    z = _make_zip(tmp_path, {
+        "../evil.txt": "x",
+        "/abs.txt": "y",
+        "good.txt": "ok",
+    })
+    result = att.extract_archive(z, tmp_path / "out")
+    assert [f.arcname for f in result.files] == ["good.txt"]
+    assert (result.directory / "good.txt").read_text(encoding="utf-8") == "ok"
+    assert not (tmp_path / "evil.txt").exists()
+    assert not (tmp_path / "out" / "abs.txt").exists()
+    assert len(result.skipped) == 2
+    assert all("路径非法" in s for s in result.skipped)
+
+
+def test_extract_archive_without_supported_files_raises(tmp_path):
+    z = _make_zip(tmp_path, {"a.exe": b"x", "b.bin": b"y"})
+    with pytest.raises(att.ArchiveError, match="没有可处理的文件"):
+        att.extract_archive(z, tmp_path / "out")
+    # 失败时不留下空目录
+    assert not list((tmp_path / "out").glob("*")) if (tmp_path / "out").exists() else True
+
+
+def test_extract_archive_rejects_bad_zip(tmp_path):
+    p = tmp_path / "坏.zip"
+    p.write_bytes(b"not a zip")
+    with pytest.raises(att.ArchiveError, match="不是有效的 zip"):
+        att.extract_archive(p, tmp_path / "out")
+
+
+def test_extract_archive_skips_oversized_member(tmp_path, monkeypatch):
+    monkeypatch.setattr(att, "_DOC_MAX_BYTES", 10)
+    z = _make_zip(tmp_path, {"big.txt": "x" * 50, "ok.txt": "hi"})
+    result = att.extract_archive(z, tmp_path / "out")
+    assert [f.arcname for f in result.files] == ["ok.txt"]
+    assert any("超过" in s for s in result.skipped)

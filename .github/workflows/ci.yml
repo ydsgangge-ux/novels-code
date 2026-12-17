@@ -38,6 +38,9 @@ jobs:
     env:
       PYTHONUTF8: "1"
       PYTHONIOENCODING: "utf-8"
+      # 断言里写的是中文提示；runner 的 locale 不一致（Windows 是 en-US，
+      # Linux 是 C.UTF-8）会让同一份代码一边绿一边红。固定测试语言。
+      GANGGE_LANG: "zh"
     strategy:
       fail-fast: false
       matrix:
@@ -80,6 +83,23 @@ jobs:
 
       - name: Test
         run: python -m pytest -q --tb=short --cov --cov-report=term-missing --junitxml=pytest-report.xml
+
+      # 这些用例用 importorskip 保护：一旦 dev 依赖漏装，整套 Web 上传测试会
+      # 静默跳过，CI 还是绿的。显式确认 zip 附件用例真的跑过且没被跳过。
+      - name: Web archive tests executed
+        shell: python
+        run: |
+          import xml.etree.ElementTree as ET
+
+          root = ET.parse("pytest-report.xml").getroot()
+          cases = [
+              case for case in root.iter("testcase")
+              if "test_web_server" in (case.get("classname") or "")
+              and (case.get("name") or "").startswith("test_attach_")
+          ]
+          skipped = [c.get("name") for c in cases if c.find("skipped") is not None]
+          assert len(cases) >= 4, f"Web 附件用例没有收集到：{len(cases)} 个"
+          assert not skipped, f"Web 附件用例被跳过：{skipped}"
 
       # pytest 的失败明细只写在日志里，而日志要登录才能看。把 JUnit XML 转成
       # check-run annotations：失败会直接出现在 PR 的 Checks 面板，也能通过

@@ -8195,8 +8195,10 @@ class GanggeDesktop(QMainWindow):
             "常用文件 (*.png *.jpg *.jpeg *.gif *.bmp *.webp "
             "*.docx *.docm *.xlsx *.xlsm *.pptx *.pptm *.pdf "
             "*.txt *.md *.csv *.json *.log "
-            "*.mp4 *.avi *.mov *.mkv *.webm *.mp3 *.wav *.ogg *.flac *.aac *.m4a);;"
+            "*.mp4 *.avi *.mov *.mkv *.webm *.mp3 *.wav *.ogg *.flac *.aac *.m4a "
+            "*.zip);;"
             "Office 文档 (*.docx *.docm *.xlsx *.xlsm *.pptx *.pptm *.pdf);;"
+            "压缩包 (*.zip);;"
             "图片 (*.png *.jpg *.jpeg *.gif *.bmp *.webp);;"
             "视频 (*.mp4 *.avi *.mov *.mkv *.webm);;"
             "音频 (*.mp3 *.wav *.ogg *.flac *.aac *.m4a);;"
@@ -8211,16 +8213,85 @@ class GanggeDesktop(QMainWindow):
         for path in paths:
             self._add_attachment(path)
 
+    def _attachment_entry(self, p: Path, kind: str, display_name: str | None = None) -> dict:
+        """组装单条附件元信息；媒体文件读入 base64，文档只给路径。"""
+        name = display_name or p.name
+        att = {
+            "path": str(p),
+            "name": name,
+            "kind": kind,
+            "label": _att.label_of(name),
+            "icon": _att.icon_of(name),
+        }
+        if kind in ("image", "video", "audio"):
+            import base64
+            with open(p, "rb") as f:
+                att["data"] = base64.b64encode(f.read()).decode("ascii")
+            att["media_type"] = _att.media_type_of(name)
+        return att
+
+    def _add_archive_attachment(self, p: Path):
+        """解压 zip，把里面能处理的文件逐个挂成附件。"""
+        size_kb = p.stat().st_size / 1024
+        if size_kb > 102400:
+            QMessageBox.warning(self, _t("attach_too_large_title"),
+                                _t("attach_too_large_msg", size=f"{size_kb:.0f}"))
+            return
+
+        import tempfile
+        ws = self._ws_input.text().strip() if hasattr(self, "_ws_input") else ""
+        dest_root = (
+            Path(ws) / ".gangge" / "uploads" / "_extracted"
+            if ws else Path(tempfile.gettempdir()) / "gangge_uploads" / "_extracted"
+        )
+        try:
+            result = _att.extract_archive(p, dest_root)
+        except _att.ArchiveError as exc:
+            QMessageBox.warning(self, tr_ui("无法读取压缩包"), str(exc))
+            return
+
+        added = 0
+        for ef in result.files:
+            if any(a.get("path") == str(ef.path) for a in self._attachments):
+                continue
+            self._attachments.append(self._attachment_entry(ef.path, ef.kind, ef.arcname))
+            added += 1
+        self._refresh_attachment_bar()
+
+        if added == 0:
+            QMessageBox.information(
+                self, tr_ui("没有可添加的文件"), tr_ui("压缩包里的文件都已经挂上了。"),
+            )
+            return
+        msg = tr_ui("📦 已从压缩包 {name} 添加 {n} 个文件", name=p.name, n=added)
+        if result.skipped:
+            detail = "、".join(result.skipped[:3])
+            if len(result.skipped) > 3:
+                detail += tr_ui(" 等 {n} 项", n=len(result.skipped))
+            msg += tr_ui("；跳过：{detail}", detail=detail)
+        if result.ignored:
+            msg += tr_ui("；忽略 {n} 个不支持的文件", n=result.ignored)
+        self._append_output(msg + "\n", "system")
+
     def _add_attachment(self, file_path: str):
         p = Path(file_path)
         if not p.exists():
             return
         kind = _att.kind_of(p.name)
+        if kind == "archive":
+            self._add_archive_attachment(p)
+            return
+        if kind == "archive_unsupported":
+            QMessageBox.information(
+                self, tr_ui("暂不支持的压缩包"),
+                tr_ui("暂不支持「{suffix}」压缩包，目前只支持 .zip。\n请先手动解压，再把里面的文件挂上来。", suffix=p.suffix or p.name),
+            )
+            return
         if kind is None:
             # 以前这里直接 return，用户完全没有反馈
             QMessageBox.information(
                 self, tr_ui("不支持的附件"),
-                tr_ui("暂不认识「{suffix}」这种格式，没法挂上来。\n支持：图片、视频、音频、Word / Excel / PPT、PDF、纯文本。", suffix=p.suffix or p.name),
+                tr_ui("暂不认识「{suffix}」这种格式，没法挂上来。\n支持：图片、视频、音频、Word / Excel / PPT、PDF、纯文本、zip 压缩包。", suffix=p.suffix or p.name),
             )
             return
         if kind == "legacy":
@@ -8241,19 +8312,7 @@ class GanggeDesktop(QMainWindow):
                                 _t("attach_too_large_msg", size=f"{size_kb:.0f}"))
             return
 
-        att = {
-            "path": str(p),
-            "name": p.name,
-            "kind": kind,
-            "label": _att.label_of(p.name),
-            "icon": _att.icon_of(p.name),
-        }
-        if kind in ("image", "video", "audio"):
-            import base64
-            with open(file_path, "rb") as f:
-                att["data"] = base64.b64encode(f.read()).decode("ascii")
-            att["media_type"] = _att.media_type_of(p.name)
-        self._attachments.append(att)
+        self._attachments.append(self._attachment_entry(p, kind))
         self._refresh_attachment_bar()
 
     def _remove_attachment(self, index: int):

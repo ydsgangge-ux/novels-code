@@ -255,3 +255,75 @@ def test_turn_forwards_attachments_to_task_thread(monkeypatch, tmp_path):
     assert done.wait(2)
     assert captured["attachments"] == atts
 
+
+def test_attach_single_file_keeps_flat_fields(client, tmp_path):
+    sid = _new(client, tmp_path)
+    res = client.post(
+        f"/api/sessions/{sid}/attach",
+        files={"file": ("说明.txt", "正文".encode("utf-8"), "text/plain")},
+    )
+    assert res.status_code == 200, res.text
+    data = res.json()
+    assert data["name"] == "说明.txt"
+    assert data["kind"] == "text"
+    assert data["attachments"] == [{
+        "name": data["name"], "path": data["path"], "size": data["size"],
+        "kind": data["kind"], "icon": data["icon"], "label": data["label"],
+    }]
+
+
+def test_attach_zip_expands_supported_files(client, tmp_path):
+    import zipfile
+
+    sid = _new(client, tmp_path)
+    zpath = tmp_path / "参考材料.zip"
+    with zipfile.ZipFile(zpath, "w") as zf:
+        zf.writestr("小说/第一章.txt", "第一章正文")
+        zf.writestr("大纲.md", "# 大纲")
+        zf.writestr("封面.exe", b"x")
+        zf.writestr("../escape.txt", "evil")
+
+    with zpath.open("rb") as fh:
+        res = client.post(
+            f"/api/sessions/{sid}/attach",
+            files={"file": ("参考材料.zip", fh, "application/zip")},
+        )
+    assert res.status_code == 200, res.text
+    data = res.json()
+    assert data["archive"] == "参考材料.zip"
+    by_name = {a["name"]: a for a in data["attachments"]}
+    assert set(by_name) == {"小说/第一章.txt", "大纲.md"}
+    assert by_name["小说/第一章.txt"]["kind"] == "text"
+    with open(by_name["小说/第一章.txt"]["path"], encoding="utf-8") as fh:
+        assert fh.read() == "第一章正文"
+    # 路径穿越被拦下，没有写到工作目录外面
+    assert any("路径非法" in s for s in data["skipped"])
+    assert not (tmp_path / "escape.txt").exists()
+    assert data["ignored_count"] == 1
+
+
+def test_attach_zip_with_no_supported_files_returns_400(client, tmp_path):
+    import zipfile
+
+    sid = _new(client, tmp_path)
+    zpath = tmp_path / "全是程序.zip"
+    with zipfile.ZipFile(zpath, "w") as zf:
+        zf.writestr("tool.exe", b"MZ")
+    with zpath.open("rb") as fh:
+        res = client.post(
+            f"/api/sessions/{sid}/attach",
+            files={"file": ("全是程序.zip", fh, "application/zip")},
+        )
+    assert res.status_code == 400
+    assert "没有可处理的文件" in res.json()["detail"]
+
+
+def test_attach_unsupported_archive_is_rejected(client, tmp_path):
+    sid = _new(client, tmp_path)
+    res = client.post(
+        f"/api/sessions/{sid}/attach",
+        files={"file": ("老稿.rar", b"Rar!", "application/octet-stream")},
+    )
+    assert res.status_code == 400
+    assert "只支持 .zip" in res.json()["detail"]
+

@@ -838,7 +838,8 @@ async def upload_attachment(sid: str, file: UploadFile = File(...)) -> dict:
     """接收一个附件，存到 workspace 下的 ``.gangge/uploads/``。
 
     文件不进 LLM 的请求体：Office/PDF 交给 ``office_read`` / ``office_render``
-    按路径读，图片交给 ``vision`` 按路径读。这里只负责安全落盘。
+    按路径读，图片交给 ``vision`` 按路径读。zip 在这里安全解压，只把能处理的
+    成员返回给前端逐个作为附件。这里只负责安全落盘。
     """
     from gangge import attachments as att
 
@@ -853,6 +854,11 @@ async def upload_attachment(sid: str, file: UploadFile = File(...)) -> dict:
     kind = att.kind_of(name)
     if kind is None:
         raise HTTPException(status_code=400, detail=f"不支持的格式：{name}")
+    if kind == "archive_unsupported":
+        raise HTTPException(
+            status_code=400,
+            detail=f"暂不支持 {Path(name).suffix} 压缩包，目前只支持 .zip；请先手动解压再上传内部文件",
+        )
     if kind == "legacy":
         raise HTTPException(
             status_code=400,
@@ -886,8 +892,40 @@ async def upload_attachment(sid: str, file: UploadFile = File(...)) -> dict:
         target.unlink(missing_ok=True)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    logger.info("[Web] 附件 %s → %s (%d bytes)", name, target, size)
-    return {
+    if kind == "archive":
+        try:
+            extracted = att.extract_archive(target, dest_dir / "_extracted")
+        except att.ArchiveError as exc:
+            target.unlink(missing_ok=True)
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        items = []
+        for ef in extracted.files:
+            try:
+                item_size = ef.path.stat().st_size
+            except OSError:
+                item_size = 0
+            items.append({
+                "name": ef.arcname,
+                "path": str(ef.path),
+                "size": item_size,
+                "kind": ef.kind,
+                "icon": att.icon_of(ef.arcname),
+                "label": att.label_of(ef.arcname),
+            })
+        logger.info(
+            "[Web] 附件 %s 解压出 %d 个可处理文件（跳过 %d，忽略 %d）",
+            name, len(items), len(extracted.skipped), extracted.ignored,
+        )
+        return {
+            "archive": target.name,
+            "attachments": items,
+            "skipped": extracted.skipped[:20],
+            "skipped_count": len(extracted.skipped),
+            "ignored_count": extracted.ignored,
+        }
+
+    meta = {
         "name": target.name,
         "path": str(target),
         "size": size,
@@ -895,6 +933,9 @@ async def upload_attachment(sid: str, file: UploadFile = File(...)) -> dict:
         "icon": att.icon_of(name),
         "label": att.label_of(name),
     }
+    logger.info("[Web] 附件 %s → %s (%d bytes)", name, target, size)
+    # 单文件也带上 attachments 列表，前端按同一形状处理；旧字段保留兼容
+    return {**meta, "attachments": [meta]}
 
 
 @app.post("/api/sessions/{sid}/cancel")

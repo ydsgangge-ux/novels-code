@@ -666,7 +666,7 @@ function mountSession(s) {
       </div>
       <textarea placeholder="描述任务…（Ctrl+Enter 发送，也可把文件拖进来）"></textarea>
       <div class="composer-row">
-        <button class="attach" title="添加附件：Word / Excel / PPT / PDF / 图片 / 文本">📎</button>
+        <button class="attach" title="添加附件：Word / Excel / PPT / PDF / 图片 / 文本 / zip 压缩包">📎</button>
         <input type="file" class="file-input" multiple hidden>
         <select class="provider-select" title="模型厂商"></select>
         <input class="model-select" list="models-${s.id}" placeholder="模型" title="本轮使用的模型（可直接手填）">
@@ -1357,7 +1357,22 @@ async function addFiles(sessionId, files) {
   renderAttachments(s);
   for (const file of files) {
     try {
-      s.attachments.push(await uploadAttachment(sessionId, file));
+      const res = await uploadAttachment(sessionId, file);
+      // 单文件返回自身也带 attachments 列表；zip 返回解压出的成员列表
+      const added = Array.isArray(res.attachments) ? res.attachments : [res];
+      s.attachments.push(...added);
+      if (res.skipped_count || res.ignored_count) {
+        const parts = [];
+        if (res.skipped_count) {
+          const detail = (res.skipped || []).slice(0, 3).join("、");
+          parts.push(`跳过 ${res.skipped_count} 项` + (detail ? `：${detail}` : ""));
+        }
+        if (res.ignored_count) parts.push(`忽略 ${res.ignored_count} 个不支持的文件`);
+        const d = document.createElement("div");
+        d.className = "m-sys";
+        d.textContent = `${file.name}：已添加 ${added.length} 个文件；${parts.join("；")}`;
+        s.inner.appendChild(d);
+      }
     } catch (e) {
       const d = document.createElement("div");
       d.className = "m-err";
